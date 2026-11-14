@@ -77,7 +77,7 @@ export async function showModelPicker(providerManager: ProviderManager): Promise
   try {
     const models = await providerManager.listModels(activeProvider.id);
     const source = providerManager.getModelDiscoverySource(activeProvider.id);
-    const sourceLabel = source === 'live' ? '✓ Live' : source === 'memory-cache' ? '⚡ Cached' : source === 'persistent-cache' ? '💾 Saved' : '📋 Preset';
+    const sourceLabel = source === 'live' ? '[Live]' : source === 'memory-cache' ? '[Cached]' : source === 'persistent-cache' ? '[Saved]' : '[Preset]';
 
     if (models.length === 0) {
       quickPick.items = [
@@ -196,10 +196,10 @@ export async function showHealthCheck(providerManager: ProviderManager): Promise
   const lines: string[] = ['# AG Universal AI — Provider Health\n'];
 
   for (const [id, status] of progress) {
-    const icon = status.isHealthy ? '✅' : '❌';
+    const statusLabel = status.isHealthy ? '[PASS]' : '[FAIL]';
     const latency = status.latencyMs ? `${status.latencyMs}ms` : 'N/A';
     const error = status.error ? ` — ${status.error}` : '';
-    lines.push(`${icon} **${id}** — ${latency}${error}`);
+    lines.push(`- **${id}**: ${statusLabel} — ${latency}${error}`);
   }
 
   const doc = await vscode.workspace.openTextDocument({

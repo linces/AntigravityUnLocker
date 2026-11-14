@@ -86,7 +86,7 @@ export class AGTreeDataProvider implements vscode.TreeDataProvider<AGTreeItem>, 
 
       for (const [id, provider] of allProviders) {
         const isActive = id === activeId;
-        const label = `${isActive ? '🟢 ' : '⚪ '} ${provider.name}`;
+        const label = provider.name;
         const item = new AGTreeItem(
           label,
           vscode.TreeItemCollapsibleState.None,

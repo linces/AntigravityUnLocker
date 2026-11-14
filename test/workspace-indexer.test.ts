@@ -26,7 +26,7 @@ describe('Workspace Context Indexer', () => {
     assert.strictEqual(digest.filesByCategory.configs.length, 1);
     assert.strictEqual(digest.filesByCategory.docs.length, 1);
 
-    assert.ok(digest.summaryText.includes('📁 Workspace: "workspace"'));
+    assert.ok(digest.summaryText.includes('Workspace: "workspace"'));
     assert.ok(digest.summaryText.includes('src/index.ts'));
     assert.ok(digest.summaryText.includes('package.json'));
     assert.ok(digest.summaryText.includes('README.md'));

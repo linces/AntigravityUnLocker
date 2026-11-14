@@ -32,7 +32,7 @@ describe('SynAI Multi-Persona Swarm', () => {
     const sec = PersonaRegistry.get('SECURITY');
     assert.ok(sec);
     assert.strictEqual(sec?.id, 'security');
-    assert.strictEqual(sec?.icon, '🛡️');
+    assert.strictEqual(sec?.icon, 'shield');
 
     const unknown = PersonaRegistry.get('nonexistent');
     assert.strictEqual(unknown, undefined);

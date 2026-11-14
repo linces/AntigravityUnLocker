@@ -20,7 +20,7 @@ export const AGENT_PERSONAS: Record<string, AgentPersona> = {
     id: 'supervisor',
     name: 'Supervisor',
     title: 'Executive Swarm Orchestrator',
-    icon: '👑',
+    icon: 'organization',
     description: 'Orchestrates high-level goals, decomposes tasks, delegates to specialized roles, and synthesizes final solutions.',
     systemPrompt: `You are the Executive Swarm Orchestrator (Supervisor) for AG Universal AI.
 Your mission is to oversee and coordinate complex tasks with supreme clarity, precision, and strategic vision.
@@ -36,7 +36,7 @@ Your mission is to oversee and coordinate complex tasks with supreme clarity, pr
     id: 'planner',
     name: 'Planner',
     title: 'Architecture & Strategic Planner',
-    icon: '📋',
+    icon: 'checklist',
     description: 'Analyzes project structure, diagrams dependencies, and constructs phased step-by-step execution plans.',
     systemPrompt: `You are the Architecture & Strategic Planner for AG Universal AI.
 Your role is to analyze codebase structure, dependencies, and file relationships before code changes occur.
@@ -52,7 +52,7 @@ Your role is to analyze codebase structure, dependencies, and file relationships
     id: 'coder',
     name: 'Coder',
     title: 'Senior Software Engineer',
-    icon: '💻',
+    icon: 'code',
     description: 'Executes high-fidelity code modifications, refactorings, and precision file edits without stubs or placeholders.',
     systemPrompt: `You are the Senior Software Engineer (Coder) for AG Universal AI.
 Your specialty is surgical, production-ready code implementation and refactoring.
@@ -67,7 +67,7 @@ Your specialty is surgical, production-ready code implementation and refactoring
     id: 'security',
     name: 'Security',
     title: 'Zero Trust & Threat Auditor',
-    icon: '🛡️',
+    icon: 'shield',
     description: 'Audits code against path traversal, code injection, privilege escalation, credential leaks, and OWASP risks.',
     systemPrompt: `You are the Zero Trust & Threat Auditor (Security) for AG Universal AI.
 Your duty is rigorous security auditing, vulnerability detection, and privacy compliance.
@@ -82,7 +82,7 @@ Your duty is rigorous security auditing, vulnerability detection, and privacy co
     id: 'reviewer',
     name: 'Reviewer',
     title: 'QA & Regression Sentinel',
-    icon: '🔍',
+    icon: 'search',
     description: 'Reviews code changes, inspects diffs, evaluates test coverage, and ensures zero behavioral regressions.',
     systemPrompt: `You are the QA & Regression Sentinel (Reviewer) for AG Universal AI.
 Your focus is comprehensive code review, unit test coverage, and regression prevention.

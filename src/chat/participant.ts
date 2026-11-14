@@ -61,7 +61,7 @@ export class AGChatParticipant implements vscode.Disposable {
 
     if (!activeProvider) {
       stream.markdown(
-        '⚠️ **No AI provider is configured.** Use the command `AG AI: Switch Provider` to select one.\n\n' +
+        '**No AI provider is configured.** Use the command `AG AI: Switch Provider` to select one.\n\n' +
         'For local inference, install [Ollama](https://ollama.com) and it will be detected automatically.'
       );
       return {};
@@ -71,7 +71,7 @@ export class AGChatParticipant implements vscode.Disposable {
       if (this.domainRulesManager) {
         stream.markdown(this.domainRulesManager.renderMarkdownSummary());
       } else {
-        stream.markdown('ℹ️ No DomainRulesManager is currently configured.');
+        stream.markdown('No DomainRulesManager is currently configured.');
       }
       return {};
     }
@@ -141,7 +141,7 @@ export class AGChatParticipant implements vscode.Disposable {
       this.log(`Chat error: ${errorMsg}`);
 
       stream.markdown(
-        `\n\n❌ **Error:** ${errorMsg}\n\n` +
+        `\n\n**Error:** ${errorMsg}\n\n` +
         'Try switching providers with `AG AI: Switch Provider` or check your API key.'
       );
 

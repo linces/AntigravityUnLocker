@@ -120,8 +120,8 @@ export class WorkspaceTools {
 
     if (diagnostics.length === 0 || diagnostics.every(([, d]) => d.length === 0)) {
       return filePath
-        ? `No diagnostics for "${filePath}". File looks clean! ✅`
-        : 'No diagnostics in the workspace. All clean! ✅';
+        ? `No diagnostics for "${filePath}". File is clean.`
+        : 'No diagnostics in the workspace. All clean.';
     }
 
     const lines: string[] = [];
@@ -132,16 +132,16 @@ export class WorkspaceTools {
       if (diags.length === 0) {continue;}
 
       const relativePath = vscode.workspace.asRelativePath(uri);
-      lines.push(`\n📄 ${relativePath}:`);
+      lines.push(`\n${relativePath}:`);
 
       for (const diag of diags) {
-        const icon = diag.severity === vscode.DiagnosticSeverity.Error ? '❌' : '⚠️';
+        const severityLabel = diag.severity === vscode.DiagnosticSeverity.Error ? '[ERROR]' : '[WARNING]';
         const type =
           diag.severity === vscode.DiagnosticSeverity.Error ? 'Error' : 'Warning';
         const line = diag.range.start.line + 1;
         const source = diag.source ? `[${diag.source}]` : '';
 
-        lines.push(`  ${icon} Line ${line}: ${type} ${source} ${diag.message}`);
+        lines.push(`  ${severityLabel} Line ${line}: ${type} ${source} ${diag.message}`);
 
         if (diag.severity === vscode.DiagnosticSeverity.Error) {totalErrors++;}
         else {totalWarnings++;}

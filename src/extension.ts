@@ -194,7 +194,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const current = config.get<boolean>('inlineCompletion.enabled', true);
       config.update('inlineCompletion.enabled', !current, vscode.ConfigurationTarget.Global);
       vscode.window.showInformationMessage(
-        `AG AI: Inline completion ${!current ? 'enabled ✅' : 'disabled ❌'}`
+        `AG AI: Inline completion ${!current ? 'enabled [ON]' : 'disabled [OFF]'}`
       );
     }),
 
@@ -276,7 +276,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         return;
       }
       const items = list.map((c) => ({
-        label: `${c.status === 'reverted' ? '↩️' : '📌'} ${c.id}: ${c.label}`,
+        label: `[${c.status === 'reverted' ? 'REVERTED' : 'CHECKPOINT'}] ${c.id}: ${c.label}`,
         description: `${c.filesCount} file(s) • ${new Date(c.timestamp).toLocaleTimeString()}`,
         checkpointId: c.id,
       }));
@@ -322,13 +322,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const summary = domainRulesManager.getSummary();
       const rules = domainRulesManager.getAllRules();
       const markdown = [
-        `# 📜 AG Universal AI - Workspace & Domain Rules`,
+        `# AG Universal AI - Workspace & Domain Rules`,
         ``,
         `**Total Rules Discovered:** ${summary.totalRules} | **Active Sources:** ${summary.activeSources.join(', ') || 'None'}`,
         ``,
         `---`,
         ``,
-        `## 📋 Summary by Ecosystem`,
+        `## Summary by Ecosystem`,
         `- **Antigravity / Gemini:** ${summary.sources.agents} rules`,
         `- **Cursor:** ${summary.sources.cursor} rules`,
         `- **Windsurf / Codeium:** ${summary.sources.windsurf} rules`,
@@ -338,7 +338,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         ``,
         `---`,
         ``,
-        `## 📁 Discovered Rules Detail`,
+        `## Discovered Rules Detail`,
         ...rules.map((r, i) => [
           `### ${i + 1}. [${r.source.toUpperCase()}] ${r.title}`,
           `- **Path:** \`${r.path}\``,
@@ -376,7 +376,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 
   log('═════════════════════════════════════════════════════════');
-  log('  AG Universal AI Extension Fully Activated! 🚀');
+  log('  AG Universal AI Extension Fully Activated');
   log('  - Multi-Provider LLM Engine (11+ Backends)');
   log('  - Chat Participant @ag');
   log('  - Ghost Text Inline Completion');
@@ -388,7 +388,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 export function deactivate(): void {
   if (outputChannel) {
-    outputChannel.appendLine('[AG Universal AI] Extension deactivated. Goodbye! 👋');
+    outputChannel.appendLine('[AG Universal AI] Extension deactivated.');
     outputChannel.dispose();
   }
 }

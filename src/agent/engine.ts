@@ -110,7 +110,7 @@ export class AgentEngine implements vscode.Disposable {
       const cleanGoal = userMessage.trim().replace(/\r?\n/g, ' ').slice(0, 60);
       const ckpt = this.checkpointManager.createCheckpoint(`Agent: ${cleanGoal}`, 'agent');
       checkpointId = ckpt.id;
-      emit(`📌 *Checkpoint criado: \`${ckpt.id}\` antes de iniciar tarefas.*\n\n`);
+      emit(`*Checkpoint criado: \`${ckpt.id}\` antes de iniciar tarefas.*\n\n`);
     }
 
     try {
@@ -180,7 +180,7 @@ export class AgentEngine implements vscode.Disposable {
       }
 
       if (toolCalls && toolCalls.length > 0) {
-        emit(`\n🔧 *Executing ${toolCalls.length} tool(s)...*\n\n`);
+        emit(`\n*Executing ${toolCalls.length} tool(s)...*\n\n`);
 
         for (const toolCall of toolCalls) {
           const toolName = toolCall.function.name;
@@ -229,7 +229,7 @@ export class AgentEngine implements vscode.Disposable {
 
             if (decision.action === 'abort') {
               const abortMsg = `Agent execution aborted by user on tool "${toolName}".${decision.reason ? ` Reason: ${decision.reason}` : ''}`;
-              emit(`\n⚠️ **${abortMsg}**\n\n`);
+              emit(`\n**${abortMsg}**\n\n`);
               finalResponse += `\n\n${abortMsg}`;
               break;
             }
@@ -242,7 +242,7 @@ export class AgentEngine implements vscode.Disposable {
                 tool_call_id: toolCall.id,
               });
               toolCallLog.push({ name: toolName, args: toolArgs, result: skipMsg });
-              emit(`> ⏭️ *Tool \`${toolName}\` declined by user.*\n\n`);
+              emit(`> *Tool \`${toolName}\` declined by user.*\n\n`);
               continue;
             }
           }
@@ -270,10 +270,10 @@ export class AgentEngine implements vscode.Disposable {
 
           // Show result
           if (isErrorResult) {
-            emit(`> ⚠️ **Error:** ${result.length > 200 ? result.substring(0, 200) + '...' : result}\n> 💡 *Self-Correction Harness activated. Retrying with diagnostic reflection...*\n\n`);
+            emit(`> **Error:** ${result.length > 200 ? result.substring(0, 200) + '...' : result}\n> *Self-Correction Harness activated. Retrying with diagnostic reflection...*\n\n`);
           } else {
             const preview = result.length > 200 ? result.substring(0, 200) + '...' : result;
-            emit(`> ✅ ${preview}\n\n`);
+            emit(`> ${preview}\n\n`);
           }
         }
 
@@ -294,12 +294,12 @@ export class AgentEngine implements vscode.Disposable {
     }
 
     if (!finalResponse && toolCallLog.length > 0) {
-      finalResponse = `✅ Execution complete. ${toolCallLog.length} action(s) performed successfully:\n` +
+      finalResponse = `Execution complete. ${toolCallLog.length} action(s) performed successfully:\n` +
         toolCallLog.map((t) => `- \`${t.name}\`: ${t.result.length > 100 ? t.result.substring(0, 100) + '...' : t.result}`).join('\n');
     }
 
     if (iterations >= MAX_ITERATIONS) {
-      const limitMsg = `\n\n⚠️ Agent reached maximum iterations (${MAX_ITERATIONS}). Stopping.`;
+      const limitMsg = `\n\nAgent reached maximum iterations (${MAX_ITERATIONS}). Stopping.`;
       finalResponse += limitMsg;
       emit(limitMsg);
     }

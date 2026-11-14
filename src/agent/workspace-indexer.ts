@@ -78,16 +78,16 @@ export class WorkspaceIndexer {
       const totalFound = uris.length;
 
       const lines: string[] = [
-        `📁 Workspace: "${rootName}" (${totalFound} relevant files detected)`,
+        `Workspace: "${rootName}" (${totalFound} relevant files detected)`,
         '',
-        `💻 Source Code (${filesByCategory.source.length}):`,
+        `Source Code (${filesByCategory.source.length}):`,
         ...filesByCategory.source.slice(0, 30).map((f) => `  - ${f}`),
         ...(filesByCategory.source.length > 30 ? [`  ... (${filesByCategory.source.length - 30} more)`] : []),
         '',
-        `⚙️ Configurations (${filesByCategory.configs.length}):`,
+        `Configurations (${filesByCategory.configs.length}):`,
         ...filesByCategory.configs.slice(0, 15).map((f) => `  - ${f}`),
         '',
-        `📖 Documentation (${filesByCategory.docs.length}):`,
+        `Documentation (${filesByCategory.docs.length}):`,
         ...filesByCategory.docs.slice(0, 10).map((f) => `  - ${f}`),
       ];
 

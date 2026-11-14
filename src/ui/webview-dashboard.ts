@@ -187,7 +187,7 @@ export class AGWebviewDashboard {
 
     .sec-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 14px; color: #ffffff; display: flex; align-items: center; gap: 8px; }
     .providers-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 28px; }
-    .card { background: var(--card-bg); padding: 14px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer; transition: all 0.15s ease; position: relative; }
+    .card { background: var(--card-bg); padding: 14px; border-radius: 8px; border: 1px solid var(--border); cursor: pointer; transition: border-color 0.15s ease, transform 0.15s ease; position: relative; }
     .card:hover { border-color: var(--accent); transform: translateY(-1px); }
     .card.active { border-color: #4caf50; background: var(--active-bg); }
     .card h3 { font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
@@ -206,10 +206,10 @@ export class AGWebviewDashboard {
 </head>
 <body>
   <div class="hdr">
-    <h1>🚀 AG Universal AI — Telemetry & Provider Dashboard</h1>
+    <h1>AG Universal AI — Telemetry & Provider Dashboard</h1>
     <div class="hdr-actions">
-      <button class="btn" id="btnRefresh">🔄 Refresh</button>
-      <button class="btn btn-danger" id="btnClear">🧹 Clear Telemetry</button>
+      <button class="btn" id="btnRefresh">Refresh</button>
+      <button class="btn btn-danger" id="btnClear">Clear Telemetry</button>
     </div>
   </div>
 
@@ -222,10 +222,10 @@ export class AGWebviewDashboard {
     <div class="stat-card"><div class="lbl">Total Tokens</div><div class="num" id="valTotalTokens">0</div></div>
   </div>
 
-  <div class="sec-title">📡 Registered AI Providers (Click card to activate)</div>
+  <div class="sec-title">Registered AI Providers (Click card to activate)</div>
   <div class="providers-grid" id="providersGrid"></div>
 
-  <div class="sec-title">📊 Live Request Telemetry Log</div>
+  <div class="sec-title">Live Request Telemetry Log</div>
   <table>
     <thead>
       <tr>

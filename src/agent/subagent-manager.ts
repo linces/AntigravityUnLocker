@@ -81,7 +81,7 @@ export class SubagentManager implements vscode.Disposable {
     // Recursion Guard: Prevent runaway infinite nested subagents
     if (currentDepth >= maxDepth) {
       const depthError = `Delegation blocked: Maximum subagent depth of ${maxDepth} reached.`;
-      this.log(`⚠️ ${depthError}`);
+      this.log(`[Blocked] ${depthError}`);
       return {
         taskId,
         personaId: persona.id,
@@ -103,7 +103,7 @@ export class SubagentManager implements vscode.Disposable {
       }
     };
 
-    emit(`\n${persona.icon} **[Subagent: ${persona.name}]** *Starting isolated task (${taskId}):* ${config.taskDescription}\n\n`);
+    emit(`\n**[Subagent: ${persona.name}]** *Starting isolated task (${taskId}):* ${config.taskDescription}\n\n`);
 
     // Build isolated system prompt
     let subagentPrompt = `You are an autonomous subagent operating under the ${persona.name} persona (${persona.title}).
@@ -137,7 +137,7 @@ Task Mission: ${config.taskDescription}`;
       );
 
       const durationMs = Date.now() - startTime;
-      emit(`\n\n> ✅ **[Subagent: ${persona.name}]** *Completed in ${durationMs}ms (${result.toolCalls.length} tools executed).*\n\n`);
+      emit(`\n\n> **[Subagent: ${persona.name}]** *Completed in ${durationMs}ms (${result.toolCalls.length} tools executed).*\n\n`);
 
       return {
         taskId,
@@ -152,7 +152,7 @@ Task Mission: ${config.taskDescription}`;
       const durationMs = Date.now() - startTime;
       const errorMsg = err instanceof Error ? err.message : String(err);
       this.log(`Subagent [${persona.name}] failed: ${errorMsg}`);
-      emit(`\n\n> ❌ **[Subagent: ${persona.name}]** *Failed: ${errorMsg}*\n\n`);
+      emit(`\n\n> **[Subagent: ${persona.name}]** *Failed: ${errorMsg}*\n\n`);
 
       return {
         taskId,

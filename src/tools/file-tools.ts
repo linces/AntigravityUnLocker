@@ -131,7 +131,7 @@ export class FileTools {
       });
 
       for (const [name, type] of sorted) {
-        const icon = type === vscode.FileType.Directory ? '📁' : '📄';
+        const icon = type === vscode.FileType.Directory ? '[DIR]' : '[FILE]';
         lines.push(`${icon} ${name}${type === vscode.FileType.Directory ? '/' : ''}`);
 
         if (recursive && type === vscode.FileType.Directory) {
@@ -167,7 +167,7 @@ export class FileTools {
       const indent = '  '.repeat(depth);
 
       for (const [name, type] of entries) {
-        const icon = type === vscode.FileType.Directory ? '📁' : '📄';
+        const icon = type === vscode.FileType.Directory ? '[DIR]' : '[FILE]';
         lines.push(`${indent}${icon} ${name}${type === vscode.FileType.Directory ? '/' : ''}`);
 
         if (type === vscode.FileType.Directory) {

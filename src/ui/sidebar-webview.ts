@@ -306,7 +306,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
               } else {
                 const pick = await vscode.window.showQuickPick(
                   diffs.map((d) => ({
-                    label: `${d.status === 'added' ? '➕' : d.status === 'deleted' ? '❌' : '📝'} ${d.filePath}`,
+                    label: `${d.status === 'added' ? '[+]' : d.status === 'deleted' ? '[-]' : '[M]'} ${d.filePath}`,
                     diff: d,
                   })),
                   { placeHolder: 'Select file to inspect diff against checkpoint' }
@@ -373,7 +373,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       // Handle slash command /rules or query
       if (slash === 'rules' || text.trim().toLowerCase() === '/rules') {
         const summary = this.domainRulesManager?.renderMarkdownSummary() ||
-          'ℹ️ No active workspace rules detected.';
+          'No active workspace rules detected.';
         await this.sessionManager.addMessage(
           'assistant',
           summary,
@@ -386,7 +386,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
 
       const provider = activeProvider;
       if (!provider) {
-        this.post({ type: 'done', text: '⚠️ No provider active. Select one from the dropdown.' });
+        this.post({ type: 'done', text: 'No provider active. Select one from the dropdown.' });
         return;
       }
 
@@ -394,7 +394,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       if (preset?.requiresApiKey && !provider.config.apiKey) {
         this.post({
           type: 'done',
-          text: `⚠️ **${provider.name}** requires an API key.\n\nClick the 🔑 icon on the toolbar below to enter your key, or use \`Ctrl+Shift+P\` ➔ **\`AG AI: Set API Key for Provider\`**.\n\n*Tip: You can also switch to **Ollama** or **LM Studio** for 100% free local offline inference without any key.*`
+          text: `**${provider.name}** requires an API key.\n\nClick the key icon on the toolbar below to enter your key, or use \`Ctrl+Shift+P\` -> **\`AG AI: Set API Key for Provider\`**.\n\n*Tip: You can also switch to **Ollama** or **LM Studio** for 100% free local offline inference without any key.*`
         });
         return;
       }
@@ -522,27 +522,27 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       // Format clean, actionable user diagnostic message
       let formattedMsg = rawMsg;
       if (rawMsg.includes('401') || rawMsg.toLowerCase().includes('unauthorized') || rawMsg.toLowerCase().includes('api key')) {
-        formattedMsg = `🔑 **Authentication Failed**: Invalid or missing API key for **${provider.name}**.\n\nPlease enter a valid API key in the yellow key input bar below and click 💾, or run command \`AG AI: Set API Key for Provider\`.`;
+        formattedMsg = `**Authentication Failed**: Invalid or missing API key for **${provider.name}**.\n\nPlease enter a valid API key in the key input bar below and click Save, or run command \`AG AI: Set API Key for Provider\`.`;
       } else if (rawMsg.includes('ECONNREFUSED') || rawMsg.toLowerCase().includes('fetch failed')) {
-        formattedMsg = `🔌 **Connection Refused**: Could not reach **${provider.name}** at \`${provider.config.baseUrl}\`.\n\nMake sure the local server (e.g. Ollama / LM Studio) is running and accessible on your machine.`;
+        formattedMsg = `**Connection Refused**: Could not reach **${provider.name}** at \`${provider.config.baseUrl}\`.\n\nMake sure the local server (e.g. Ollama / LM Studio) is running and accessible on your machine.`;
       } else if (rawMsg.includes('404') || rawMsg.toLowerCase().includes('not found')) {
         const healed = await this.providerManager.handleModelFailure(provider.id, provider.config.model);
         if (healed) {
-          formattedMsg = `❓ **Model Not Found**: The model \`${provider.config.model}\` was not recognized or has been decommissioned by **${provider.name}**.\n\n🔄 **Auto-Healed**: Switched automatically to verified default model \`${healed}\`. Please retry your message!`;
+          formattedMsg = `**Model Not Found**: The model \`${provider.config.model}\` was not recognized or has been decommissioned by **${provider.name}**.\n\n**Auto-Healed**: Switched automatically to verified default model \`${healed}\`. Please retry your message!`;
           await this.postStateUpdate();
         } else {
-          formattedMsg = `❓ **Model Not Found**: The model \`${provider.config.model}\` was not recognized by **${provider.name}**.\n\nSelect a different model using the model dropdown below.`;
+          formattedMsg = `**Model Not Found**: The model \`${provider.config.model}\` was not recognized by **${provider.name}**.\n\nSelect a different model using the model dropdown below.`;
         }
       } else if (rawMsg.includes('400') && (rawMsg.toLowerCase().includes('reduce the length') || rawMsg.toLowerCase().includes('prompt-guard'))) {
         const healed = await this.providerManager.handleModelFailure(provider.id, provider.config.model);
         if (healed) {
-          formattedMsg = `⚠️ **Non-Chat Model Error**: The selected model \`${provider.config.model}\` is a security/classification guardrail, not a generative chat model.\n\n🔄 **Auto-Healed**: Switched automatically to verified chat model \`${healed}\`. Please retry your message!`;
+          formattedMsg = `**Non-Chat Model Error**: The selected model \`${provider.config.model}\` is a security/classification guardrail, not a generative chat model.\n\n**Auto-Healed**: Switched automatically to verified chat model \`${healed}\`. Please retry your message!`;
           await this.postStateUpdate();
         } else {
-          formattedMsg = `⚠️ **Non-Chat Model Error**: The selected model \`${provider.config.model}\` does not support chat completion.\n\nPlease select a chat model from the dropdown.`;
+          formattedMsg = `**Non-Chat Model Error**: The selected model \`${provider.config.model}\` does not support chat completion.\n\nPlease select a chat model from the dropdown.`;
         }
       } else if (rawMsg.toLowerCase().includes('aborted') || rawMsg.toLowerCase().includes('não respondeu nos primeiros')) {
-        formattedMsg = `⏱️ **Timeout / Unresponsive Model**: ${rawMsg}\n\nThe provider queue may be saturated or the model is cold-starting. Try selecting a lighter or more stable model in the dropdown.`;
+        formattedMsg = `**Timeout / Unresponsive Model**: ${rawMsg}\n\nThe provider queue may be saturated or the model is cold-starting. Try selecting a lighter or more stable model in the dropdown.`;
       }
 
       const latencyMs = Date.now() - startTime;
@@ -570,7 +570,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
 
       if (fb && (fb.id !== 'ollama-local' || fbHealth?.isHealthy)) {
         this.log(`Falling back to ${fb.name}`);
-        this.post({ type: 'chunk', text: `\n⚠️ ${provider.name} failed. Trying ${fb.name}...\n\n` });
+        this.post({ type: 'chunk', text: `\n[Notice] ${provider.name} failed. Trying ${fb.name}...\n\n` });
         const fbStartTime = Date.now();
         try {
           const s2 = fb.stream({ model: fb.config.model, messages: msgs, temperature: 0.7, stream: true });
@@ -588,7 +588,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
           });
         } catch (e2: unknown) {
           const m2 = e2 instanceof Error ? e2.message : String(e2);
-          full = `❌ ${provider.name}: ${formattedMsg}\n❌ ${fb.name}: ${m2}`;
+          full = `[Error] ${provider.name}: ${formattedMsg}\n[Error] ${fb.name}: ${m2}`;
           this.providerManager.recordMetric({
             providerId: fb.id,
             model: fb.config.model,
@@ -601,7 +601,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
           });
         }
       } else {
-        full = `❌ ${provider.name}: ${formattedMsg}`;
+        full = `[Error] ${provider.name}: ${formattedMsg}`;
       }
     }
 
@@ -617,7 +617,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     } catch (topErr: unknown) {
       const msg = topErr instanceof Error ? topErr.message : String(topErr);
       this.log(`Critical error in handleChat: ${msg}`);
-      this.post({ type: 'done', text: `❌ Request error: ${msg}` });
+      this.post({ type: 'done', text: `[Error] Request error: ${msg}` });
     }
   }
 
@@ -631,7 +631,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     try {
       this.post({
         type: 'chunk',
-        text: `${persona.icon} **[${persona.name} — ${persona.title}]** *Formulating execution plan...*\n\n`,
+        text: `**[${persona.name} — ${persona.title}]** *Formulating execution plan...*\n\n`,
       });
       const plan = await this.agentPlanner.createPlan(goal);
 
@@ -639,9 +639,9 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         .map((s) => `• Step ${s.id}: ${s.description}`)
         .join('\n');
 
-      const planDisplay = `### 📋 Execution Plan (${plan.steps.length} steps)\n*Strategy: ${plan.rationale}*\n\n` +
-        plan.steps.map((s) => `⏳ **Step ${s.id}:** ${s.description}`).join('\n') +
-        `\n\n---\n*${persona.icon} Persona **${persona.name}** executing tasks...*\n\n`;
+      const planDisplay = `### Execution Plan (${plan.steps.length} steps)\n*Strategy: ${plan.rationale}*\n\n` +
+        plan.steps.map((s) => `• **Step ${s.id}:** ${s.description}`).join('\n') +
+        `\n\n---\n*Persona **${persona.name}** executing tasks...*\n\n`;
 
       this.post({ type: 'chunk', text: planDisplay });
 
@@ -905,7 +905,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
         --pill-active-border: #007acc;
       }
       * { box-sizing: border-box; margin: 0; padding: 0; }
-      body { font-family: var(--vscode-font-family, system-ui, sans-serif); font-size: 12px; color: var(--fg); background: var(--bg); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+      body { font-family: var(--vscode-font-family, system-ui, sans-serif); font-size: 15px; color: var(--fg); background: var(--bg); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 
       .hdr { padding: 8px 12px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; background: var(--bg); }
       .hdr-row { display: flex; align-items: center; justify-content: space-between; width: 100%; }
@@ -932,7 +932,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       .ckpt-hdr code { background: rgba(0,0,0,0.3); padding: 2px 6px; border-radius: 4px; font-size: 10px; }
       .ckpt-label { font-size: 10px; color: var(--fg); opacity: 0.8; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .ckpt-actions { display: flex; gap: 6px; }
-      .btn-ckpt { padding: 4px 10px; border-radius: 4px; font-size: 11px; cursor: pointer; border: 1px solid transparent; font-weight: 500; transition: all 0.15s ease; }
+      .btn-ckpt { padding: 4px 10px; border-radius: 4px; font-size: 11px; cursor: pointer; border: 1px solid transparent; font-weight: 500; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
       .btn-ckpt-rollback { background: #5a1e1e; border-color: #8b2e2e; color: #ffcccc; }
       .btn-ckpt-rollback:hover { background: #7a2828; color: #ffffff; }
       .btn-ckpt-diff { background: #1e3a5a; border-color: #2e5a8b; color: #cce5ff; }
@@ -943,7 +943,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
       .chips { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
       .chips::-webkit-scrollbar { display: none; }
-      .chip { white-space: nowrap; background: var(--pill-bg); border: 1px solid var(--border); color: var(--fg); padding: 2px 7px; border-radius: 12px; font-size: 10px; cursor: pointer; font-weight: 500; transition: all 0.15s ease; }
+      .chip { white-space: nowrap; background: var(--pill-bg); border: 1px solid var(--border); color: var(--fg); padding: 2px 7px; border-radius: 12px; font-size: 10px; cursor: pointer; font-weight: 500; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
       .chip:hover { background: var(--accent); color: #ffffff; border-color: var(--accent); }
 
       textarea { width: 100%; background: transparent; color: var(--input-fg); border: none; font-size: 12px; resize: none; min-height: 48px; max-height: 140px; font-family: inherit; outline: none; line-height: 1.4; }
@@ -952,7 +952,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       .tb-left { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
       .tb-left::-webkit-scrollbar { display: none; }
 
-      .pill { display: inline-flex; align-items: center; gap: 4px; background: var(--pill-bg); border: 1px solid var(--border); color: var(--fg); padding: 3px 8px; border-radius: 14px; font-size: 11px; cursor: pointer; user-select: none; transition: all 0.15s ease; white-space: nowrap; }
+      .pill { display: inline-flex; align-items: center; gap: 4px; background: var(--pill-bg); border: 1px solid var(--border); color: var(--fg); padding: 3px 8px; border-radius: 14px; font-size: 11px; cursor: pointer; user-select: none; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; white-space: nowrap; }
       .pill:hover { background: var(--pill-hover); border-color: rgba(255,255,255,0.2); }
       .pill.active { background: var(--pill-active); border-color: var(--pill-active-border); color: #ffffff; font-weight: 600; }
 
@@ -972,19 +972,12 @@ Execute the planned steps systematically using available tools. Be concise, veri
       .file-pill-remove:hover { color: #ff5555; }
       .img-thumb-preview { position: relative; display: inline-block; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; border: 1px solid var(--accent); }
       .img-thumb-preview img { width: 100%; height: 100%; object-fit: cover; }
-      .img-thumb-remove { position: absolute; top: 1px; right: 1px; background: rgba(0,0,0,0.7); color: #fff; border-radius: 50%; width: 14px; height: 14px; display: flex; align-items: center; justify-content: center; font-size: 9px; cursor: pointer; }
-
-      .emoji-picker-popover { position: absolute; bottom: 55px; left: 10px; background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.4); z-index: 100; width: 220px; }
-      .emoji-picker-hdr { font-size: 10px; color: #888; margin-bottom: 6px; font-weight: bold; }
-      .emoji-picker-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; max-height: 120px; overflow-y: auto; }
-      .emoji-btn { background: transparent; border: none; font-size: 16px; cursor: pointer; border-radius: 4px; padding: 2px; text-align: center; }
-      .emoji-btn:hover { background: rgba(255,255,255,0.1); }
       a.file-link { color: var(--accent); text-decoration: underline; cursor: pointer; }
 
-      .think-box { background: rgba(139, 92, 246, 0.06); border: 1px solid rgba(139, 92, 246, 0.25); border-left: 3px solid #8b5cf6; border-radius: 6px; padding: 6px 10px; margin: 6px 0; font-size: 11px; }
-      .think-summary { cursor: pointer; color: #a78bfa; font-weight: 600; user-select: none; outline: none; display: flex; align-items: center; gap: 4px; }
-      .think-summary:hover { color: #c4b5fd; }
-      .think-content { margin-top: 6px; color: #94a3b8; font-style: italic; white-space: pre-wrap; line-height: 1.4; max-height: 220px; overflow-y: auto; padding-top: 4px; border-top: 1px dashed rgba(139, 92, 246, 0.2); }
+      .think-box { background: #111827; border: 1px solid #1f2937; border-left: 3px solid #0284c7; border-radius: 6px; padding: 6px 10px; margin: 6px 0; font-size: 11px; }
+      .think-summary { cursor: pointer; color: #38bdf8; font-weight: 600; user-select: none; outline: none; display: flex; align-items: center; gap: 4px; }
+      .think-summary:hover { color: #7dd3fc; }
+      .think-content { margin-top: 6px; color: #94a3b8; font-style: italic; white-space: pre-wrap; line-height: 1.4; max-height: 220px; overflow-y: auto; padding-top: 4px; border-top: 1px dashed #334155; }
 
       .approval-card { background: rgba(30, 30, 35, 0.95); border: 1px solid rgba(255, 193, 7, 0.4); border-left: 4px solid #ffc107; border-radius: 8px; padding: 10px 12px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); animation: fi .2s ease; }
       .approval-hdr { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 11px; color: #ffc107; }
@@ -992,7 +985,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       .approval-summary { font-size: 11px; color: var(--fg); line-height: 1.4; word-break: break-word; }
       .approval-path { font-size: 10px; color: #888; font-family: monospace; }
       .approval-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
-      .btn-appr { padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 4px; transition: all 0.15s ease; }
+      .btn-appr { padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 4px; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
       .btn-appr-allow { background: #2e7d32; color: #ffffff; }
       .btn-appr-allow:hover { background: #388e3c; }
       .btn-appr-diff { background: rgba(0, 122, 204, 0.2); border: 1px solid rgba(0, 122, 204, 0.4); color: #9cdcfe; }
@@ -1013,33 +1006,33 @@ Execute the planned steps systematically using available tools. Be concise, veri
     return `
   <div class="hdr">
     <div class="hdr-row">
-      <span class="brand">🤖 AG AI</span>
+      <span class="brand"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/></svg> AG AI</span>
       <div class="session-bar" style="display: flex; align-items: center; gap: 4px; flex: 1; max-width: 170px; margin: 0 4px;">
         <select id="selSession" class="hdr-select" title="Switch Chat Session" style="background: var(--card-bg); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; font-size: 11px; padding: 2px 4px; width: 100%; text-overflow: ellipsis; outline: none; cursor: pointer;">
           ${sessionOpts || '<option value="">New Chat</option>'}
         </select>
-        <button type="button" class="ibtn" id="btnNewSession" title="New Chat Session (➕)">➕</button>
-        <button type="button" class="ibtn" id="btnDelSession" title="Delete Session (🗑️)">🗑️</button>
+        <button type="button" class="ibtn" id="btnNewSession" title="New Chat Session"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+        <button type="button" class="ibtn" id="btnDelSession" title="Delete Session"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/></svg></button>
       </div>
       <div class="hdr-btns">
-        <span class="badge" id="ruleBadge" style="background: rgba(139,92,246,0.2); color: #c4b5fd; font-size: 9px; cursor: pointer; padding: 2px 6px; display: none;" title="Active Workspace Rules & Domains">📜 Rules</span>
-        <button type="button" class="ibtn" id="btnClear" title="Clear Messages">🧹</button>
-        <button type="button" class="ibtn" id="btnDash" title="Dashboard">📊</button>
+        <span class="badge" id="ruleBadge" style="background: #1e293b; color: #94a3b8; border: 1px solid #334155; font-size: 9px; cursor: pointer; padding: 2px 6px; display: none;" title="Active Workspace Rules & Domains">Rules</span>
+        <button type="button" class="ibtn" id="btnClear" title="Clear Messages"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
+        <button type="button" class="ibtn" id="btnDash" title="Dashboard"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></button>
       </div>
     </div>
   </div>
 
   <div id="chat">
-    <div class="msg assistant">👋 Welcome to <b>AG Universal AI</b>! Describe what to build or ask AI.</div>
+    <div class="msg assistant">Welcome to <b>AG Universal AI</b>! Describe what to build or ask AI.</div>
   </div>
 
   <div class="input-card">
     <div class="chips" id="chips">
       <span class="chip" data-c="@workspace ">@workspace</span>
-      <span class="chip" data-c="/rules ">📜 /rules</span>
-      <span class="chip" data-c="@supervisor ">👑 @supervisor</span>
-      <span class="chip" data-c="@coder ">💻 @coder</span>
-      <span class="chip" data-c="@security ">🛡️ @security</span>
+      <span class="chip" data-c="/rules ">/rules</span>
+      <span class="chip" data-c="@supervisor ">@supervisor</span>
+      <span class="chip" data-c="@coder ">@coder</span>
+      <span class="chip" data-c="@security ">@security</span>
       <span class="chip" data-c="/explain ">/explain</span>
       <span class="chip" data-c="/refactor ">/refactor</span>
       <span class="chip" data-c="/review ">/review</span>
@@ -1049,39 +1042,36 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
     <textarea id="inp" placeholder="Describe what to build..."></textarea>
 
-    <div id="emojiPicker" class="emoji-picker-popover" style="display: none;"></div>
-
     <div class="card-toolbar">
       <div class="tb-left">
-        <button type="button" class="ibtn" id="btnAttachFile" title="Attach File (📎)">📎</button>
-        <button type="button" class="ibtn" id="btnEmoji" title="Insert Emoji (😀)">😀</button>
-        <button type="button" class="ibtn" id="btnToggleKey" title="API Key Settings (🔑)">🔑</button>
+        <button type="button" class="ibtn" id="btnAttachFile" title="Attach File"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+        <button type="button" class="ibtn" id="btnToggleKey" title="API Key Settings"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M12 11l9-9M17 2l4 4M15 4l2 2"/></svg></button>
         <div class="pill" id="pillAgent" title="Toggle Agent Mode (uses workspace tools)">
-          <span>🤖 Agent</span>
+          <span>Agent</span>
         </div>
         <div class="pill-select" id="personaSelectWrap" title="Active Persona (SynAI Swarm)">
           <select id="selPersona">
-            <option value="supervisor" selected>👑 Supervisor</option>
-            <option value="planner">📋 Planner</option>
-            <option value="coder">💻 Coder</option>
-            <option value="security">🛡️ Security</option>
-            <option value="reviewer">🔍 Reviewer</option>
+            <option value="supervisor" selected>Supervisor</option>
+            <option value="planner">Planner</option>
+            <option value="coder">Coder</option>
+            <option value="security">Security</option>
+            <option value="reviewer">Reviewer</option>
           </select>
         </div>
         <div class="pill-select" title="Active AI Provider">
-          <span>⚡</span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           <select id="selProv">${optionsHtml}</select>
         </div>
         <div class="pill-select" id="modelSelectWrap" style="${activeModel ? 'display: inline-flex;' : 'display: none;'}" title="Active Model">
           <select id="selModel">${modelOpts}</select>
-          <button type="button" class="ibtn" id="btnRefreshModels" title="Auto-discover models from provider API (🔄)" style="padding: 1px 4px; font-size: 10px; margin-left: 2px; border: none; background: transparent; cursor: pointer;">🔄</button>
+          <button type="button" class="ibtn" id="btnRefreshModels" title="Auto-discover models from provider API" style="padding: 1px 4px; font-size: 10px; margin-left: 2px; border: none; background: transparent; cursor: pointer;"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
         </div>
         <div class="keybar" id="keybar">
           <input type="password" id="keyIn" placeholder="API Key..." />
-          <span id="btnSaveKey" style="cursor:pointer;" title="Save Key">💾</span>
+          <span id="btnSaveKey" style="cursor:pointer;" title="Save Key"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
         </div>
       </div>
-      <button type="button" id="btnSend" class="send-pill">Send ⬆</button>
+      <button type="button" id="btnSend" class="send-pill">Send <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
     </div>
   </div>`;
   }
@@ -1095,7 +1085,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
     var st = document.getElementById('agWebviewStatus');
     if (st) {
       st.style.display = 'block';
-      st.innerHTML = '⚠️ Webview Script Error: ' + esc(String(msg)) + ' (line ' + line + ')';
+      st.innerHTML = 'Webview Script Error: ' + esc(String(msg)) + ' (line ' + line + ')';
     }
   };
 
@@ -1140,7 +1130,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       var id = '___THINK_BLOCK_' + thinkBlocks.length + '___';
       var isClosed = fullMatch.indexOf('</think>') >= 0;
       var cleanThink = esc(thinkBody.trim());
-      var summaryTitle = isClosed ? '🧠 Model Reasoning' : '🧠 Model Reasoning (thinking...)';
+      var summaryTitle = isClosed ? 'Model Reasoning' : 'Model Reasoning (thinking...)';
       var blockHtml = '<details class="think-box"' + (isClosed ? '' : ' open') + '><summary class="think-summary">' + summaryTitle + '</summary><div class="think-content">' + cleanThink.split(String.fromCharCode(10)).join('<br>') + '</div></details>';
       thinkBlocks.push(blockHtml);
       return id;
@@ -1158,7 +1148,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
         code = block.substring(firstNewline + 1);
       }
       var cleanCode = esc(code.trim());
-      var blockHtml = '<pre><div class="code-hdr"><span>' + (lang || 'code') + '</span><div style="display:flex;gap:4px;"><button type="button" class="cbtn diff-btn" title="Inspect Diff side-by-side">Diff 🔍</button> <button type="button" class="cbtn save-btn" title="Save to file">Save 📄</button> <button type="button" class="cbtn apply-btn" title="Apply to editor">Apply</button></div></div><code>' + cleanCode + '</code></pre>';
+      var blockHtml = '<pre><div class="code-hdr"><span>' + (lang || 'code') + '</span><div style="display:flex;gap:4px;"><button type="button" class="cbtn diff-btn" title="Inspect Diff side-by-side">Diff</button> <button type="button" class="cbtn save-btn" title="Save to file">Save</button> <button type="button" class="cbtn apply-btn" title="Apply to editor">Apply</button></div></div><code>' + cleanCode + '</code></pre>';
       codeBlocks.push(blockHtml);
       return id;
     });
@@ -1173,18 +1163,8 @@ Execute the planned steps systematically using available tools. Be concise, veri
     text = text.replace(/^## (.*$)/gm, '<h3 style="margin:6px 0">$1</h3>');
     text = text.replace(/^# (.*$)/gm, '<h2 style="margin:8px 0">$1</h2>');
     text = text.replace(/^[-*] (.*$)/gm, '• $1');
-    text = text.replace(/^(?:⏳|🔄|✅|❌) (.*$)/gm, '<div class="stepper-step">$1</div>');
+    text = text.replace(/^(?:\[RUNNING\]|\[DONE\]|\[FAILED\]|\[PENDING\]) (.*$)/gm, '<div class="stepper-step">$1</div>');
 
-    text = text.replace(/:rocket:/g, '🚀');
-    text = text.replace(/:bug:/g, '🐛');
-    text = text.replace(/:fire:/g, '🔥');
-    text = text.replace(/:check:/g, '✅');
-    text = text.replace(/:warning:/g, '⚠️');
-    text = text.replace(/:zap:/g, '⚡');
-    text = text.replace(/:bulb:/g, '💡');
-    text = text.replace(/:robot:/g, '🤖');
-    text = text.replace(/:package:/g, '📦');
-    text = text.replace(/:smile:/g, '😄');
     var fileLinkRegex = new RegExp('(file:\\/\\/\\/[^\\s<]+|\\b(?:[a-zA-Z]:[\\\\/]|src\\/|docs\\/)[^\\s<]+)', 'g');
     text = text.replace(fileLinkRegex, '<a href="#" class="file-link" data-path="$1">$1</a>');
 
@@ -1251,7 +1231,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       var st = document.getElementById('agWebviewStatus');
       if (st) {
         st.style.display = 'block';
-        st.innerHTML = '❌ VS Code API disconnected. Reload window (Ctrl+Shift+P -> Reload Window).';
+        st.innerHTML = '[Error] VS Code API disconnected. Reload window (Ctrl+Shift+P -> Reload Window).';
       }
     }
   };
@@ -1285,13 +1265,13 @@ Execute the planned steps systematically using available tools. Be concise, veri
     attachedFiles.forEach(function(f, idx){
       var d = document.createElement('div');
       d.className = 'file-pill';
-      d.innerHTML = '📎 ' + esc(f.name) + ' <span class="file-pill-remove" data-idx="' + idx + '">✖</span>';
+      d.innerHTML = '<span class="pill-name">' + esc(f.name) + '</span><span class="file-pill-remove" data-idx="' + idx + '">&times;</span>';
       bar.appendChild(d);
     });
     attachedImages.forEach(function(imgUrl, idx){
       var d = document.createElement('div');
       d.className = 'img-thumb-preview';
-      d.innerHTML = '<img src="' + imgUrl + '"/><div class="img-thumb-remove" data-idx="' + idx + '">✖</div>';
+      d.innerHTML = '<img src="' + imgUrl + '"/><div class="img-thumb-remove" data-idx="' + idx + '">&times;</div>';
       bar.appendChild(d);
     });
   }
@@ -1336,13 +1316,6 @@ Execute the planned steps systematically using available tools. Be concise, veri
   });
   bindClick('btnSend', function() { doSend(); });
   bindClick('btnAttachFile', function() { window.__agPost('pickFile'); });
-
-  bindClick('btnEmoji', function() {
-    var emojiPicker = document.getElementById('emojiPicker');
-    if (emojiPicker) {
-      emojiPicker.style.display = emojiPicker.style.display === 'none' ? 'block' : 'none';
-    }
-  });
 
   bindClick('btnToggleKey', function() {
     var kBar = document.getElementById('keybar');
@@ -1457,7 +1430,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
         if(hdr){
           var tag = document.createElement('span');
           tag.className = 'approval-status-tag approved';
-          tag.textContent = '✅ Aprovado';
+          tag.textContent = 'Aprovado';
           hdr.appendChild(tag);
         }
       }
@@ -1476,7 +1449,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
         if(hdr){
           var tag = document.createElement('span');
           tag.className = 'approval-status-tag skipped';
-          tag.textContent = '⏭️ Pulado';
+          tag.textContent = 'Pulado';
           hdr.appendChild(tag);
         }
       }
@@ -1501,7 +1474,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       e.preventDefault();
       var id = ckptRollbackBtn.getAttribute('data-id');
       window.__agPost('rollbackCheckpoint', { checkpointId: id });
-      ckptRollbackBtn.textContent = '⏪ Revertendo...';
+      ckptRollbackBtn.textContent = 'Revertendo...';
       ckptRollbackBtn.disabled = true;
       return;
     }
@@ -1563,33 +1536,6 @@ Execute the planned steps systematically using available tools. Be concise, veri
     }
   });
 
-  // ─── Emoji Picker Popover Setup ─────────────────────
-  var emojiPicker = document.getElementById('emojiPicker');
-  var emojis = ['🚀','⚡','🐛','🔧','🤖','💡','🧪','📦','🎨','🎯','🔒','💻','⚙️','📝','🔥','👍','👎','🎉','❤️','😄','🤔','🙌','👏','👀','💯','🙏'];
-  if(emojiPicker){
-    var gridHtml = '<div class="emoji-picker-hdr">Select Emoji</div><div class="emoji-picker-grid">';
-    emojis.forEach(function(em){
-      gridHtml += '<button type="button" class="emoji-btn" data-em="' + em + '">' + em + '</button>';
-    });
-    gridHtml += '</div>';
-    emojiPicker.innerHTML = gridHtml;
-
-    emojiPicker.addEventListener('click', function(e){
-      if(e.target.classList.contains('emoji-btn')){
-        var em = e.target.getAttribute('data-em');
-        var inputEl = getInp();
-        if(inputEl){
-          var start = inputEl.selectionStart || inputEl.value.length;
-          var end = inputEl.selectionEnd || inputEl.value.length;
-          inputEl.value = inputEl.value.substring(0, start) + em + inputEl.value.substring(end);
-          inputEl.focus();
-          inputEl.selectionStart = inputEl.selectionEnd = start + em.length;
-        }
-        emojiPicker.style.display = 'none';
-      }
-    });
-  }
-
   // ─── Direct Select Dropdown Change Handlers ─────────
   function bindSelectChange(id, handler) {
     var sel = document.getElementById(id);
@@ -1610,14 +1556,18 @@ Execute the planned steps systematically using available tools. Be concise, veri
   });
 
   var btnRefresh = document.getElementById('btnRefreshModels');
+  var originalRefreshHtml = btnRefresh ? btnRefresh.innerHTML : '';
   if(btnRefresh){
     btnRefresh.addEventListener('click', function(e){
       e.preventDefault();
       e.stopPropagation();
-      btnRefresh.textContent = '⏳';
+      btnRefresh.style.opacity = '0.5';
       window.__agPost('refreshModels', {});
       setTimeout(function(){
-        if(btnRefresh) btnRefresh.textContent = '🔄';
+        if(btnRefresh) {
+          btnRefresh.style.opacity = '1';
+          btnRefresh.innerHTML = originalRefreshHtml;
+        }
       }, 4000);
     });
   }
@@ -1675,7 +1625,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
   function resetSendBtn(){
     var sendBtn = document.getElementById('btnSend');
     if(sendBtn){
-      sendBtn.textContent = 'Send ⬆';
+      sendBtn.textContent = 'Send';
       sendBtn.style.opacity = '1';
     }
   }
@@ -1686,7 +1636,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
     var text = inputEl.value.trim();
     if(!text && attachedFiles.length === 0 && attachedImages.length === 0){
       inputEl.focus();
-      inputEl.placeholder = '⚠️ Please enter a prompt or click a command...';
+      inputEl.placeholder = 'Please enter a prompt or click a command...';
       setTimeout(function(){
         if(inputEl && !inputEl.value) inputEl.placeholder = 'Describe what to build...';
       }, 2500);
@@ -1705,7 +1655,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
     var sendBtn = document.getElementById('btnSend');
     if(sendBtn){
-      sendBtn.textContent = '⏳ Sending...';
+      sendBtn.textContent = 'Sending...';
       sendBtn.style.opacity = '0.7';
     }
 
@@ -1728,7 +1678,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
     var selPersona = document.getElementById('selPersona');
     var personaId = selPersona ? selPersona.value : 'supervisor';
-    streamEl = addMsg('assistant', isAgentMode ? ('🤖 [' + personaId.toUpperCase() + '] Running tasks & tools...') : '⏳ Thinking...');
+    streamEl = addMsg('assistant', isAgentMode ? ('[' + personaId.toUpperCase() + '] Running tasks & tools...') : 'Thinking...');
 
     var payload = { text: fullText, personaId: personaId };
     if(attachedImages.length > 0){
@@ -1779,7 +1729,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
         try {
           var rBadge = document.getElementById('ruleBadge');
           if (rBadge && m.ruleCount !== undefined) {
-            rBadge.textContent = '📜 ' + m.ruleCount + ' Rules';
+            rBadge.textContent = m.ruleCount + ' Rules';
             rBadge.title = m.ruleCount + ' active workspace rules (.agents, .cursor, .windsurf, Copilot, Claude)';
             rBadge.style.display = m.ruleCount > 0 ? 'inline-block' : 'none';
           }
@@ -1801,7 +1751,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
             if(chatEl){
               chatEl.innerHTML = '';
               if(m.history.length === 0){
-                addMsg('assistant', '👋 Welcome to <b>AG Universal AI</b>! Describe what to build or ask AI.');
+                addMsg('assistant', 'Welcome to <b>AG Universal AI</b>. Describe what to build or ask AI.');
               } else {
                 m.history.forEach(function(item){
                   addMsg(item.role, item.content);
@@ -1816,7 +1766,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
             m.providers.forEach(function(p){
               var o = document.createElement('option');
               o.value = p.id;
-              o.textContent = (p.id === m.activeId ? '⭐ ':'') + p.name;
+              o.textContent = (p.id === m.activeId ? '[Active] ' : '') + p.name;
               sProv.appendChild(o);
             });
             sProv.value = m.activeId;
@@ -1825,9 +1775,12 @@ Execute the planned steps systematically using available tools. Be concise, veri
           var sModel = getSelModel();
           var modelSelectWrap = document.getElementById('modelSelectWrap');
           var btnRefresh = document.getElementById('btnRefreshModels');
-          if(btnRefresh) btnRefresh.textContent = '🔄';
+          if(btnRefresh) {
+            btnRefresh.style.opacity = '1';
+            btnRefresh.innerHTML = originalRefreshHtml;
+          }
           if(modelSelectWrap && m.modelSource){
-            var srcLabel = m.modelSource === 'live' ? '✓ Live' : (m.modelSource === 'memory-cache' || m.modelSource === 'persistent-cache' ? '⚡ Cached' : '📋 Preset');
+            var srcLabel = m.modelSource === 'live' ? 'Live' : (m.modelSource === 'memory-cache' || m.modelSource === 'persistent-cache' ? 'Cached' : 'Preset');
             modelSelectWrap.title = 'Active Model (' + srcLabel + ')';
           }
           if(sModel){
@@ -1896,7 +1849,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       }
       else if(m.type === 'error'){
         resetSendBtn();
-        var errHtml = '<div style="color:#ff5555;font-weight:bold;">❌ Error: ' + esc(m.text) + '</div>';
+        var errHtml = '<div style="color:#ef4444;font-weight:600;">[Error] ' + esc(m.text) + '</div>';
         if(streamEl){
           streamEl.innerHTML = errHtml;
           streamEl = null;
@@ -1921,21 +1874,21 @@ Execute the planned steps systematically using available tools. Be concise, veri
         card.id = 'approval-card-' + m.id;
 
         var html = '<div class="approval-hdr">' +
-          '<span>⚠️ Approval Required</span>' +
+          '<span>Approval Required</span>' +
           '<span class="approval-badge">' + esc(m.toolName) + '</span>' +
           '</div>' +
           '<div class="approval-summary">' + esc(m.summary || m.toolName) + '</div>';
 
         if(m.filePath){
-          html += '<div class="approval-path">📁 ' + esc(m.filePath) + '</div>';
+          html += '<div class="approval-path">' + esc(m.filePath) + '</div>';
         }
 
         html += '<div class="approval-actions">';
         if(m.hasDiff){
-          html += '<button type="button" class="btn-appr btn-appr-diff" data-id="' + esc(m.id) + '" data-path="' + esc(m.filePath || '') + '">🔍 Ver Diff</button>';
+          html += '<button type="button" class="btn-appr btn-appr-diff" data-id="' + esc(m.id) + '" data-path="' + esc(m.filePath || '') + '">Ver Diff</button>';
         }
-        html += '<button type="button" class="btn-appr btn-appr-allow" data-id="' + esc(m.id) + '">✅ Aprovar</button>' +
-          '<button type="button" class="btn-appr btn-appr-skip" data-id="' + esc(m.id) + '">⏭️ Pular</button>' +
+        html += '<button type="button" class="btn-appr btn-appr-allow" data-id="' + esc(m.id) + '">Aprovar</button>' +
+          '<button type="button" class="btn-appr btn-appr-skip" data-id="' + esc(m.id) + '">Pular</button>' +
           '<label class="approval-auto"><input type="checkbox" class="cb-auto-appr" data-id="' + esc(m.id) + '"> Sempre nesta sessão</label>' +
           '</div>';
 
@@ -1954,12 +1907,12 @@ Execute the planned steps systematically using available tools. Be concise, veri
         card.id = 'ckpt-card-' + m.id;
 
         var html = '<div class="ckpt-hdr">' +
-          '<span>📌 Checkpoint: <code>' + esc(m.id) + '</code></span>' +
+          '<span>Checkpoint: <code>' + esc(m.id) + '</code></span>' +
           '<span class="ckpt-label">' + esc(m.label || '') + '</span>' +
           '</div>' +
           '<div class="ckpt-actions">' +
-          '<button type="button" class="btn-ckpt btn-ckpt-rollback" data-id="' + esc(m.id) + '">⏪ Reverter Tarefa</button>' +
-          '<button type="button" class="btn-ckpt btn-ckpt-diff" data-id="' + esc(m.id) + '">🔍 Inspecionar Mudanças</button>' +
+          '<button type="button" class="btn-ckpt btn-ckpt-rollback" data-id="' + esc(m.id) + '">Reverter Tarefa</button>' +
+          '<button type="button" class="btn-ckpt btn-ckpt-diff" data-id="' + esc(m.id) + '">Inspecionar Mudanças</button>' +
           '</div>';
 
         card.innerHTML = html;
@@ -1971,7 +1924,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       var st = document.getElementById('agWebviewStatus');
       if (st) {
         st.style.display = 'block';
-        st.innerHTML = '⚠️ Webview Event Error: ' + esc(String(err && err.message ? err.message : err));
+        st.innerHTML = '[Error] Webview Event Error: ' + esc(String(err && err.message ? err.message : err));
       }
     }
   });

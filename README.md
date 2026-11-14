@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/Platform-VS%20Code%20%7C%20Antigravity%20IDE-blue?style=for-the-badge&logo=visualstudiocode" alt="Platform" />
   <img src="https://img.shields.io/badge/Providers-13-purple?style=for-the-badge&logo=openai" alt="Providers" />
   <img src="https://img.shields.io/badge/Tests-84%20passing-brightgreen?style=for-the-badge&logo=mocha" alt="Tests" />
-  <img src="https://img.shields.io/badge/Version-0.13.1-green?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.13.2-green?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/License-MIT-brightgreen?style=for-the-badge&logo=opensourceinitiative" alt="License" />
 </p>
 
@@ -157,25 +157,30 @@ Para consumo direto pelo AG Universal AI sem necessidade de daemons intermediár
 - **Herança de Aprovação Human-in-the-Loop**: Sub-agentes herdam as mesmas políticas de segurança (`approvalPolicy`), exigindo confirmação com diff antes de gravar arquivos.
 - **Prevenção de Recursão Infinita**: Bloqueio rigoroso de profundidade configurável via `ag-universal-ai.agent.maxSubagentDepth` (padrão `2`).
 
-### 🔍 Auto-Discovery de Modelos em Tempo Real (`ModelDiscoveryService`)
+### Auto-Discovery de Modelos em Tempo Real (`ModelDiscoveryService`)
 - **Consulta Dinâmica às APIs**: Varredura direta dos catálogos dos provedores via endpoints `/models` e `/v1/models`, eliminando o problema de modelos descontinuados ou 404 Model Not Found.
 - **Hierarquia de Cache em 3 Níveis**:
   - *L1 Memória*: Cache RAM de 30 minutos com invalidação por refresh.
   - *L2 Persistência*: Salvo em `globalState` do VS Code para inicialização instantânea entre sessões.
-  - *L3 Fallback Chain de 5 Camadas*: Live Query ➔ Inflight Coalescing ➔ Memory Cache ➔ Persistent Storage ➔ Preset Seguro.
+  - *L3 Fallback Chain de 5 Camadas*: Live Query -> Inflight Coalescing -> Memory Cache -> Persistent Storage -> Preset Seguro.
 - **Inflight Request Coalescing**: Requisições simultâneas para o mesmo provedor compartilham uma única promessa ativa, prevenindo excesso de tráfego.
-- **Heurísticas Automáticas de Capacidades**: Detecção inteligente de suporte a chamadas de ferramentas (`🛠️ Tools`) e visão (`👁️ Vision`).
+- **Heurísticas Automáticas de Capacidades**: Detecção inteligente de suporte a chamadas de ferramentas (`[Tools]`) e visão (`[Vision]`).
 - **Higienização de Modelos Obsoletos**: Sanitização automática de modelos obsoletos herdados de configurações anteriores (como `nemotron-4-340b-instruct` e `llama-3.1-nemotron-70b-instruct` na NVIDIA NIM), migrando-os automaticamente para modelos atuais válidos (`meta/llama-3.3-70b-instruct`).
-- **Transparência na UI**: Rótulos claros no QuickPick e Sidebar Webview identificando a origem (`✓ Live`, `⚡ Cached`, `💾 Saved`, `📋 Preset`) e botão de atualização manual (`🔄 Refresh Models`).
+- **Transparência na UI**: Rótulos claros no QuickPick e Sidebar Webview identificando a origem (`[Live]`, `[Cached]`, `[Saved]`, `[Preset]`) e botão de atualização manual (`Refresh Models`).
 
-### ⏪ Workspace Checkpointing & Time-Travel Rollback (`CheckpointManager`)
+### Workspace Checkpointing & Time-Travel Rollback (`CheckpointManager`)
 - **Snapshots Copy-on-Write (CoW)**: Captura automática e instantânea do estado original de arquivos antes de qualquer mutação física pelo agente ou ferramentas (`ag_writeFile`, `ag_replaceInFile`, `ag_multiReplaceInFile`).
-- **Reversão com 1 Clique (`⏪ Reverter Tarefa`)**: Restaura arquivos modificados para seu conteúdo exato pré-tarefa e remove arquivos temporários ou criados pelo agente.
-- **Inspeção Visual de Mudanças (`🔍 Inspecionar Mudanças`)**: Integração com `ag-diff://` para comparar lado a lado o estado original do checkpoint contra as alterações atuais no disco.
+- **Reversão com 1 Clique (`Reverter Tarefa`)**: Restaura arquivos modificados para seu conteúdo exato pré-tarefa e remove arquivos temporários ou criados pelo agente.
+- **Inspeção Visual de Mudanças (`Inspecionar Mudanças`)**: Integração com `ag-diff://` para comparar lado a lado o estado original do checkpoint contra as alterações atuais no disco.
 - **Ferramentas Nativas para Agentes**: Suporte a `ag_createCheckpoint`, `ag_rollbackToCheckpoint` e `ag_listCheckpoints` permitindo auto-reversão e salvaguarda em execuções arriscadas.
 - **Comandos no VS Code**: `AG AI: Create Workspace Checkpoint`, `AG AI: Revert Workspace to Checkpoint`, `AG AI: List Workspace Checkpoints`.
 
-### 📊 Telemetria & Dashboard Interativo
+### Conformidade Rigorosa Anti-Vibe Coding (Enterprise B2B Standard)
+- **Eliminação Integral de Vibe Coding**: Zero emojis na interface, botões, modais, headers e toasts.
+- **Design System Sóbrio**: Tipografia geométrica limpa, ícones vetoriais SVG inline, superfícies 100% opacas sem glassmorphism distrativo e sombras neutras em `rgba(0,0,0,0.x)`.
+- **Linter & Pre-Commit Hook**: Script de auditoria automatizado (`npm run lint:vibe`) integrado ao pre-commit hook do Git para assegurar zero regressões estéticas no ciclo de desenvolvimento.
+
+### Telemetria & Dashboard Interativo
 - Métricas em tempo real (requisições, taxa de sucesso %, latência ms e uso de tokens).
 - Troca de provedor ativo com 1 clique diretamente no Dashboard (`AG AI: Show Dashboard`).
 
@@ -204,4 +209,4 @@ Abra a barra lateral de IA e digite `@ag` ou interaja diretamente pelo painel in
 
 ---
 
-**Versão:** 0.13.1 | **Última Revisão:** 2026-09-09 08:58:00
+**Versão:** 0.13.2 | **Última Revisão:** 2026-09-24 23:30:00

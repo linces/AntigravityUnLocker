@@ -93,13 +93,13 @@ export class DomainRulesManager implements vscode.Disposable {
     }
 
     const sections: string[] = [
-      '# 🏛️ ACTIVE WORKSPACE & DOMAIN RULES (Enforced Project Guidelines)',
+      '# ACTIVE WORKSPACE & DOMAIN RULES (Enforced Project Guidelines)',
       'The following rules are strictly enforced for this workspace across all actions and code modifications:',
       '',
     ];
 
     for (const r of applicableRules) {
-      const header = `### 📜 [RULE SOURCE: ${r.source.toUpperCase()}] ${r.name} (${r.filePath})`;
+      const header = `### [RULE SOURCE: ${r.source.toUpperCase()}] ${r.name} (${r.filePath})`;
       let body = r.content.trim();
 
       // Guard against astronomical rule file sizes
@@ -223,22 +223,14 @@ export class DomainRulesManager implements vscode.Disposable {
     }
 
     const lines: string[] = [
-      `### 🏛️ Active Workspace Rules & Domains (${summary.totalRules} detected)\n`,
+      `### Active Workspace Rules & Domains (${summary.totalRules} detected)\n`,
       '| Source | Rule Name | File Path | Scope |',
       '| :--- | :--- | :--- | :--- |',
     ];
 
     for (const r of summary.rules) {
-      let icon = '📜';
-      if (r.source === 'agents') { icon = '🤖'; }
-      else if (r.source === 'cursor') { icon = '⚡'; }
-      else if (r.source === 'windsurf') { icon = '🏄'; }
-      else if (r.source === 'copilot') { icon = '🐙'; }
-      else if (r.source === 'claude') { icon = '🧠'; }
-      else if (r.source === 'transversal-domain') { icon = '🌐'; }
-
       const scope = r.alwaysApply ? 'Global (All queries)' : (r.hasGlobs ? 'Pattern-matched (Globs)' : 'Standard');
-      lines.push(`| ${icon} **${r.source}** | \`${r.name}\` | \`${r.filePath}\` | ${scope} |`);
+      lines.push(`| **${r.source.toUpperCase()}** | \`${r.name}\` | \`${r.filePath}\` | ${scope} |`);
     }
 
     lines.push('\n*All rules above are automatically loaded and applied to Chat, Agents, and Tools.*');

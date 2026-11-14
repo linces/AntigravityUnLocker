@@ -43,18 +43,18 @@ export class PlanExecutor {
    * Render plan status as Markdown for display in the chat stream.
    */
   public renderPlanMarkdown(plan: ExecutionPlan): string {
-    const lines: string[] = [`### 📋 Execution Plan: ${plan.goal}\n`];
+    const lines: string[] = [`### Execution Plan: ${plan.goal}\n`];
     if (plan.rationale) {
       lines.push(`*Strategy: ${plan.rationale}*\n`);
     }
 
     for (const s of plan.steps) {
-      let icon = '⏳';
-      if (s.status === 'in_progress') {icon = '🔄';}
-      else if (s.status === 'completed') {icon = '✅';}
-      else if (s.status === 'failed') {icon = '❌';}
+      let statusTag = '[PENDING]';
+      if (s.status === 'in_progress') { statusTag = '[RUNNING]'; }
+      else if (s.status === 'completed') { statusTag = '[DONE]'; }
+      else if (s.status === 'failed') { statusTag = '[FAILED]'; }
 
-      lines.push(`${icon} **Step ${s.id}:** ${s.description}`);
+      lines.push(`${statusTag} **Step ${s.id}:** ${s.description}`);
     }
 
     return lines.join('\n');
