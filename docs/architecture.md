@@ -131,6 +131,10 @@ O AG Universal AI consome os principais servidores MCP da comunidade via `stdio`
 - **Ferramentas Nativas para Agentes**: Exposição de `ag_createCheckpoint`, `ag_rollbackToCheckpoint` e `ag_listCheckpoints` no `ToolRegistry`.
 - **UI Webview & Comandos**: Card visual pós-tarefa na Sidebar com botão `⏪ Reverter Tarefa`, e comandos dedicados na Command Palette (`ag-universal-ai.createCheckpoint`, `ag-universal-ai.revertCheckpoint`, `ag-universal-ai.listCheckpoints`).
 
+### 4.8 Model Lifecycle, Health Probing & Auto-Healing Layer
+- **Model Lifecycle Manager (`src/providers/model-lifecycle.ts`)**: Classificador universal de falhas (`deprecated`, `non-chat`, `credit-limit`, `rate-limit`, `tools-unsupported`, `auth`, `network`), gestão de quarentena/cooldown persistente em `globalState`, reconciliação contra catálogos `/models` vivos, ranqueamento determinístico de substitutos e micro-probes (`max_tokens: 1`) sob demanda.
+- **Resilient Execution Pipeline (`src/providers/provider-manager.ts`)**: Orquestração `chatWithResilience` / `streamWithResilience` com downscale defensivo para `max_tokens: 750` em HTTP 402, auto-heal + retry transparente no mesmo provedor, fallback cruzado usando o modelo nativo do provedor secundário e reversão imediata via `undoLastHeal()`.
+
 ---
 
 ## 5. Diretrizes de Segurança & Telemetria
@@ -141,4 +145,4 @@ O AG Universal AI consome os principais servidores MCP da comunidade via `stdio`
 
 ---
 
-**Versão:** 0.13.0 | **Última Revisão:** 2026-09-09 08:32:00
+**Versão:** 0.14.0 | **Última Revisão:** 2026-11-27 17:45:00

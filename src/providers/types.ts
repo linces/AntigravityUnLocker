@@ -109,6 +109,27 @@ export interface ProviderCapabilities {
   maxContextTokens: number;
 }
 
+export type ModelLifecycleStatus =
+  | 'healthy'
+  | 'deprecated'
+  | 'quarantined'
+  | 'rate-limited'
+  | 'credit-limited'
+  | 'no-tools'
+  | 'unknown';
+
+export type ModelFailureKind =
+  | 'deprecated'
+  | 'non-chat'
+  | 'credit-limit'
+  | 'rate-limit'
+  | 'tools-unsupported'
+  | 'auth'
+  | 'network'
+  | 'unknown';
+
+export type ModelDeprecationPolicy = 'auto-heal-retry' | 'fallback-only' | 'prompt-user';
+
 export interface ModelInfo {
   id: string;
   name: string;
@@ -117,6 +138,54 @@ export interface ModelInfo {
   maxOutputTokens: number;
   supportsTools: boolean;
   supportsVision: boolean;
+  supportsReasoning?: boolean;
+  isFree?: boolean;
+  pricingPromptPer1M?: number;
+  pricingCompletionPer1M?: number;
+  lifecycleStatus?: ModelLifecycleStatus;
+}
+
+export interface ModelHealthRecord {
+  providerId: string;
+  modelId: string;
+  status: ModelLifecycleStatus;
+  failureKind?: ModelFailureKind;
+  failureCount: number;
+  lastError?: string;
+  lastCheckedAt: number;
+  lastSuccessAt?: number;
+  quarantineUntil?: number;
+  avgLatencyMs?: number;
+  replacedBy?: string;
+}
+
+export interface ModelHealEvent {
+  providerId: string;
+  previousModel: string;
+  newProviderId: string;
+  newModel: string;
+  reason: string;
+  failureKind: ModelFailureKind;
+  persisted: boolean;
+  timestamp: number;
+}
+
+export interface ModelAuditEntry {
+  providerId: string;
+  providerName: string;
+  modelId: string;
+  role: 'active' | 'fallback' | 'inline';
+  catalogPresent: boolean | 'unknown';
+  probeStatus: 'ok' | 'failed' | 'skipped';
+  status: ModelLifecycleStatus;
+  latencyMs?: number;
+  error?: string;
+  recommendedReplacement?: string;
+}
+
+export interface ModelAuditReport {
+  checkedAt: number;
+  entries: ModelAuditEntry[];
 }
 
 export interface HealthStatus {
@@ -155,6 +224,8 @@ export interface RequestMetric {
   latencyMs: number;
   status: 'success' | 'error';
   errorMessage?: string;
+  healedFrom?: string;
+  fallbackUsed?: boolean;
 }
 
 // ─── Events ─────────────────────────────────────────────────────────────────

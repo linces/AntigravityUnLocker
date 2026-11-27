@@ -69,8 +69,16 @@ export class AGLanguageModelChatProvider implements vscode.Disposable {
     const promptChars = chatMessages.reduce((acc, m) => acc + (typeof m.content === 'string' ? m.content.length : 0), 0);
     const promptTokensEst = Math.ceil(promptChars / 4);
     const providerManager = this.providerManager;
+    const hasResilience = typeof (providerManager as any).streamWithResilience === 'function';
 
     async function* streamWrapper() {
+      if (hasResilience) {
+        for await (const chunk of providerManager.streamWithResilience(request, { signal: options.signal })) {
+          yield chunk;
+        }
+        return;
+      }
+
       let full = '';
       try {
         const stream = provider!.stream(request, options.signal);
@@ -140,6 +148,12 @@ export class AGLanguageModelChatProvider implements vscode.Disposable {
     const promptTokensEst = Math.ceil(promptChars / 4);
 
     try {
+      const hasResilience = typeof (this.providerManager as any).chatWithResilience === 'function';
+      if (hasResilience) {
+        const res = await this.providerManager.chatWithResilience(request);
+        return (res.response.choices[0]?.message?.content as string) || '';
+      }
+
       const response = await provider.chat(request);
       const content = (response.choices[0]?.message?.content as string) || '';
       this.providerManager.recordMetric({

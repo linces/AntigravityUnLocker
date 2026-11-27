@@ -33,10 +33,10 @@ O **AG Universal AI** opera como uma engine unificada e assistente de IA multi-p
 
 ## 🗺️ Repositório dos Domínios Transversais (`[dev]`)
 
-> `E:\00Dev\agent skills e mais prod`
+> `%AG_DOMAIN_REPO_PATH%` (configurado via `ag-universal-ai.domainRepositoryPath`)
 
 ---
 
-**Versão:** 0.6.3 | **Última Revisão:** 2026-08-31 09:07:00
+**Versão:** 0.14.0 | **Última Revisão:** 2026-11-27 17:45:00
 
 

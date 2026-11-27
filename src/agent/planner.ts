@@ -51,15 +51,19 @@ Respond strictly in JSON format matching this schema:
 }`;
 
     try {
-      const response = await provider.chat({
+      const hasResilience = typeof (this.providerManager as any).chatWithResilience === 'function';
+      const req = {
         model: provider.config.model,
         messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userGoal },
+          { role: 'system' as const, content: systemPrompt },
+          { role: 'user' as const, content: userGoal },
         ],
         temperature: 0.2,
         stream: false,
-      });
+      };
+      const response = hasResilience
+        ? (await this.providerManager.chatWithResilience(req)).response
+        : await provider.chat(req);
 
       const rawContent = response.choices[0]?.message?.content;
       const text = typeof rawContent === 'string' ? rawContent : '';

@@ -8,6 +8,11 @@ export const ConfigurationTarget = {
 };
 
 const mockConfigStore: Record<string, any> = {};
+export function resetMockConfig(): void {
+  for (const key of Object.keys(mockConfigStore)) {
+    delete mockConfigStore[key];
+  }
+}
 export const mockFileStore = new Map<string, string>();
 
 export function setMockFile(filePath: string, content: string): void {
@@ -255,9 +260,23 @@ export const RelativePattern = class {
 };
 
 export const EventEmitter = class {
-  event = () => {};
-  fire = () => {};
-  dispose = () => {};
+  private listeners: Array<(e: any) => void> = [];
+  event = (listener: (e: any) => void) => {
+    this.listeners.push(listener);
+    return {
+      dispose: () => {
+        this.listeners = this.listeners.filter((l) => l !== listener);
+      },
+    };
+  };
+  fire = (data?: any) => {
+    for (const l of this.listeners) {
+      l(data);
+    }
+  };
+  dispose = () => {
+    this.listeners = [];
+  };
 };
 
 export const ThemeIcon = class {

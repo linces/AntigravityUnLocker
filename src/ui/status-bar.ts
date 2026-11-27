@@ -87,7 +87,9 @@ export class AGStatusBar implements vscode.Disposable {
       'siliconflow': 'SiliconFlow',
       'together-ai': 'Together',
       'fireworks-ai': 'Fireworks',
+      'nvidia': 'NVIDIA',
       'zai-glm': 'Z.ai',
+      'google-gemini': 'Gemini',
       'custom': 'Custom',
     };
     return shortNames[id] || id;

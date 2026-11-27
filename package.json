@@ -2,7 +2,7 @@
    "name": "ag-universal-ai",
    "displayName": "AG Universal AI",
    "description": "Universal multi-provider AI assistant for VS Code & Antigravity IDE — Code completion, chat, agent workflows, MCP, and tool calling powered by any OpenAI-compatible backend.",
-   "version": "0.13.2",
+   "version": "0.14.0",
    "publisher": "linces",
    "icon": "resources/icons/ag-icon.png",
    "license": "MIT",
@@ -153,6 +153,11 @@
             "command": "ag-universal-ai.listCheckpoints",
             "title": "AG AI: List Workspace Checkpoints",
             "icon": "$(list-unordered)"
+         },
+         {
+            "command": "ag-universal-ai.auditModels",
+            "title": "AG AI: Audit & Heal Models (Check Deprecated)",
+            "icon": "$(shield)"
          }
       ],
       "menus": {
@@ -200,6 +205,7 @@
                   "fireworks-ai",
                   "nvidia",
                   "zai-glm",
+                  "google-gemini",
                   "custom"
                ],
                "enumDescriptions": [
@@ -216,6 +222,7 @@
                   "Fireworks AI (Fast function calling)",
                   "NVIDIA NIM (Llama 3.3, Nemotron, DeepSeek R1)",
                   "Z.ai / Zhipu AI (GLM-5.2 1M context)",
+                  "Google Gemini (Gemini 2.5 Flash & Pro)",
                   "Custom OpenAI-compatible endpoint"
                ]
             },
@@ -374,6 +381,32 @@
                "type": "number",
                "default": 2,
                "description": "Maximum recursion depth for hierarchical subagent delegation (prevents infinite delegation loops)."
+            },
+            "ag-universal-ai.modelLifecycle.onDeprecated": {
+               "type": "string",
+               "default": "auto-heal-retry",
+               "enum": [
+                  "auto-heal-retry",
+                  "fallback-only",
+                  "prompt-user"
+               ],
+               "enumDescriptions": [
+                  "Auto-Heal & Retry: Quarantine deprecated model, migrate to best live replacement, retry immediately and offer Undo",
+                  "Fallback-Only: Complete request with best live substitute without overwriting your saved default model",
+                  "Prompt-User: Stop and list top recommended live replacement models for manual selection"
+               ],
+               "description": "Action to take automatically when an active model is deprecated, removed (404/410), or rejected by a router."
+            },
+            "ag-universal-ai.modelLifecycle.autoCheckIntervalMinutes": {
+               "type": "number",
+               "default": 60,
+               "minimum": 0,
+               "description": "Interval in minutes for free background /models catalog reconciliation (0 disables background checks)."
+            },
+            "ag-universal-ai.modelLifecycle.enableBackgroundProbe": {
+               "type": "boolean",
+               "default": false,
+               "description": "Enable minimal 1-token background probes in addition to free /models catalog checks."
             }
          }
       },
@@ -403,11 +436,12 @@
       }
    },
    "scripts": {
-      "vscode:prepublish": "npm run build",
+      "vscode:prepublish": "npm run lint && npm run lint:vibe && npm run build",
+      "prepackage": "npm run lint && npm run lint:vibe",
       "build": "node esbuild.config.mjs",
       "watch": "node esbuild.config.mjs --watch",
       "lint": "eslint src",
-      "lint:vibe": "python \"E:/00Dev/agent skills e mais prod/scripts/audit_anti_vibe_coding.py\" --path . --include-ts",
+      "lint:vibe": "node ./scripts/check-vibe.mjs",
       "test": "node ./test/runUnitTests.mjs",
       "package": "npx @vscode/vsce package --no-dependencies --allow-star-activation"
    },

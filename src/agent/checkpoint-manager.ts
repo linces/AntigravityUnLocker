@@ -90,18 +90,35 @@ export class CheckpointManager implements vscode.Disposable {
   }
 
   /**
-   * Resolves a workspace relative path to a vscode.Uri.
+   * Resolves a workspace relative (or confined absolute) path to a vscode.Uri.
+   * Rejects any path that traverses or points outside active workspace roots.
    */
   public resolveUri(filePath: string): vscode.Uri | undefined {
     const wf = vscode.workspace.workspaceFolders;
     if (!wf || wf.length === 0) {
       return undefined;
     }
+
     const clean = filePath.replace(/\\/g, '/').trim();
-    if (path.posix.isAbsolute(clean)) {
-      return vscode.Uri.file(clean);
+    if (!clean) {
+      return undefined;
     }
-    return vscode.Uri.joinPath(wf[0].uri, clean);
+
+    const isAbs = path.posix.isAbsolute(clean) || /^[a-zA-Z]:\//.test(clean);
+
+    for (const folder of wf) {
+      const rootPath = path.posix.normalize(folder.uri.fsPath.replace(/\\/g, '/')).toLowerCase().replace(/\/$/, '');
+      const candidate = isAbs
+        ? vscode.Uri.file(clean)
+        : vscode.Uri.joinPath(folder.uri, clean.replace(/^\/+/, ''));
+      const targetPath = path.posix.normalize(candidate.fsPath.replace(/\\/g, '/')).toLowerCase();
+      if (targetPath === rootPath || targetPath.startsWith(rootPath + '/')) {
+        return candidate;
+      }
+    }
+
+    this.log(`Path traversal attempt blocked: "${filePath}" resolves outside workspace`);
+    return undefined;
   }
 
   /**

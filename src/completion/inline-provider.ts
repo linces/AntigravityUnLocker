@@ -153,6 +153,11 @@ export class AGInlineCompletionProvider
       const maxTokens = config.get<number>('inlineCompletion.maxTokens', 256);
       const completionModel = config.get<string>('inlineCompletion.model', '') || provider.config.model;
 
+      if (this.providerManager.lifecycleManager?.isQuarantined(provider.id, completionModel)) {
+        this.log(`Skipping inline completion: model ${provider.id}/${completionModel} is quarantined.`);
+        return undefined;
+      }
+
       // Create abort controller linked to cancellation
       const abortController = new AbortController();
       token.onCancellationRequested(() => abortController.abort());
@@ -224,6 +229,7 @@ export class AGInlineCompletionProvider
         ];
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
+        this.providerManager.lifecycleManager?.recordFailure(provider.id, completionModel, err);
         this.providerManager.recordMetric({
           providerId: provider.id,
           model: completionModel,

@@ -5,6 +5,18 @@ All notable changes to the **AG Universal AI** extension will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-11-27
+
+### Added
+- **Model Lifecycle & Auto-Healing Engine** (`src/providers/model-lifecycle.ts`): Added 8-kind error classification (`retired`, `billing`, `quota`, `rate_limit`, `auth`, `timeout`, `network`, `unknown`), persistent quarantine/exponential cooldown state (`ag.modelLifecycle.records`), live `GET /models` catalog reconciliation, capability-aware replacement ranking, and optional 1-token micro-probes.
+- **Resilient Provider Orchestration**: Added `chatWithResilience()`, `streamWithResilience()`, `reconcileProviderCatalog()`, `auditConfiguredModels()`, `undoLastHeal()`, `onDidHealModel`, and `ag-universal-ai.auditModels` (`AG AI: Audit & Heal Models`), plus `google-gemini` preset and Webview Auto-Heal undo banner (`[Desfazer]`).
+- **6-Layer Transversal Anti-Vibe Sentinel Integration**: Added ESLint Anti-Vibe rules (`eslint.config.mjs`), canonical checker (`scripts/check-vibe.mjs`, `npm run lint:vibe`), runtime UI/CSP contract tests (`test/anti-vibe-contract.test.ts`), and `prepackage` / `vscode:prepublish` release gates.
+
+### Changed & Hardened
+- **Strict Live Discovery**: `OpenAICompatibleAdapter.listModels()` and `ModelDiscoveryService` no longer resurrect retired preset models or fabricate `[Live]` results on failure.
+- **Security & Privacy Hardening**: Removed `'unsafe-inline'` and `'unsafe-eval'` from Sidebar Webview CSP, enforced workspace root confinement in `CheckpointManager.resolveUri()`, stripped residual UI emojis and local filesystem path fallbacks, and removed a non-public internal audit file from repository tracking.
+- **Verified**: `102 passing` tests (`npm test`), zero TypeScript/ESLint/Anti-Vibe violations.
+
 ## [0.13.1] - 2026-09-09
 
 ### Fixed

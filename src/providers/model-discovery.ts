@@ -11,6 +11,7 @@
  */
 
 import type { ModelInfo, ILLMProvider } from './types';
+import type { ModelLifecycleManager } from './model-lifecycle';
 import { getPreset } from './provider-registry';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -33,7 +34,17 @@ interface CacheEntry {
 
 /** Serializable format for globalState persistence. */
 interface PersistedCacheEntry {
-  models: Array<{ id: string; name: string; vendor: string }>;
+  models: Array<{
+    id: string;
+    name: string;
+    vendor: string;
+    maxInputTokens?: number;
+    maxOutputTokens?: number;
+    supportsTools?: boolean;
+    supportsVision?: boolean;
+    supportsReasoning?: boolean;
+    isFree?: boolean;
+  }>;
   fetchedAt: number;
 }
 
@@ -74,13 +85,20 @@ export class ModelDiscoveryService {
   private inflightRequests = new Map<string, Promise<DiscoveryResult>>();
   private logFn: (msg: string) => void;
   private persistentStore: PersistentStore | undefined;
+  private lifecycleManager?: ModelLifecycleManager;
 
   constructor(
     logFn: (msg: string) => void,
-    persistentStore?: PersistentStore
+    persistentStore?: PersistentStore,
+    lifecycleManager?: ModelLifecycleManager
   ) {
     this.logFn = logFn;
     this.persistentStore = persistentStore;
+    this.lifecycleManager = lifecycleManager;
+  }
+
+  public setLifecycleManager(manager: ModelLifecycleManager): void {
+    this.lifecycleManager = manager;
   }
 
   // ─── Public API ─────────────────────────────────────────────────────────
@@ -112,7 +130,7 @@ export class ModelDiscoveryService {
       if (cached) {
         return {
           providerId,
-          models: cached.models,
+          models: this.annotateAndSort(providerId, cached.models, provider.config.model),
           source: 'memory-cache',
           fetchedAt: cached.fetchedAt,
         };
@@ -137,17 +155,17 @@ export class ModelDiscoveryService {
     // Memory cache first
     const memory = this.memoryCache.get(providerId);
     if (memory && !this.isExpired(memory.fetchedAt)) {
-      return memory.models;
+      return this.annotateAndSort(providerId, memory.models);
     }
 
     // Persistent cache
     const persistent = this.getFromPersistentCache(providerId);
     if (persistent && persistent.length > 0) {
-      return persistent;
+      return this.annotateAndSort(providerId, persistent);
     }
 
     // Static preset fallback
-    return this.getPresetModels(providerId);
+    return this.annotateAndSort(providerId, this.getPresetModels(providerId));
   }
 
   /**
@@ -193,10 +211,9 @@ export class ModelDiscoveryService {
         const chatCapable = liveModels.filter((m) => isChatGenerativeModel(m.id));
         const finalModels = chatCapable.length > 0 ? chatCapable : liveModels;
 
-        // Enrich, deduplicate, and sort
-        const merged = this.mergeWithPreset(providerId, finalModels);
-        const deduped = this.deduplicateModels(merged);
-        const sorted = this.sortModels(deduped, provider.config.model);
+        // Deduplicate & sort strictly from live catalog (never resurrect deprecated preset models)
+        const deduped = this.deduplicateModels(finalModels);
+        const sorted = this.annotateAndSort(providerId, deduped, provider.config.model);
 
         // Cache in memory
         this.setMemoryCache(providerId, sorted, 'live');
@@ -325,10 +342,12 @@ export class ModelDiscoveryService {
         id: m.id,
         name: m.name || m.id,
         vendor: m.vendor || providerId,
-        maxInputTokens: 128000,
-        maxOutputTokens: 4096,
-        supportsTools: true,
-        supportsVision: this.looksLikeVisionModel(m.id),
+        maxInputTokens: m.maxInputTokens || 128000,
+        maxOutputTokens: m.maxOutputTokens || 4096,
+        supportsTools: m.supportsTools ?? true,
+        supportsVision: m.supportsVision ?? this.looksLikeVisionModel(m.id),
+        supportsReasoning: m.supportsReasoning,
+        isFree: m.isFree ?? m.id.toLowerCase().endsWith(':free'),
       }));
     } catch {
       return [];
@@ -349,6 +368,12 @@ export class ModelDiscoveryService {
           id: m.id,
           name: m.name,
           vendor: m.vendor,
+          maxInputTokens: m.maxInputTokens,
+          maxOutputTokens: m.maxOutputTokens,
+          supportsTools: m.supportsTools,
+          supportsVision: m.supportsVision,
+          supportsReasoning: m.supportsReasoning,
+          isFree: m.isFree,
         })),
         fetchedAt: Date.now(),
       };
@@ -384,36 +409,6 @@ export class ModelDiscoveryService {
   // ─── Private: Model Processing ──────────────────────────────────────────
 
   /**
-   * Merge live-discovered models with static preset models.
-   * Live models take precedence; verified preset models are appended to guarantee stable fallbacks.
-   */
-  private mergeWithPreset(providerId: string, liveModels: ModelInfo[]): ModelInfo[] {
-    const preset = getPreset(providerId);
-    if (!preset?.availableModels || preset.availableModels.length === 0) {
-      return liveModels;
-    }
-
-    const liveIds = new Set(liveModels.map((m) => m.id.toLowerCase()));
-    const merged = [...liveModels];
-
-    for (const presetModel of preset.availableModels) {
-      if (!liveIds.has(presetModel.toLowerCase()) && isChatGenerativeModel(presetModel)) {
-        merged.push({
-          id: presetModel,
-          name: presetModel,
-          vendor: providerId,
-          maxInputTokens: 128000,
-          maxOutputTokens: 4096,
-          supportsTools: true,
-          supportsVision: this.looksLikeVisionModel(presetModel),
-        });
-      }
-    }
-
-    return merged;
-  }
-
-  /**
    * Deduplicate models by ID (case-insensitive).
    */
   private deduplicateModels(models: ModelInfo[]): ModelInfo[] {
@@ -428,14 +423,36 @@ export class ModelDiscoveryService {
   }
 
   /**
-   * Sort models: currently active model first, then alphabetically.
+   * Attach lifecycle status and sort: active model first, then healthy/unquarantined, then alphabetically.
    */
-  private sortModels(models: ModelInfo[], currentModel?: string): ModelInfo[] {
-    return models.sort((a, b) => {
-      // Current model always first
+  private annotateAndSort(providerId: string, models: ModelInfo[], currentModel?: string): ModelInfo[] {
+    const annotated = models.map((m) => {
+      if (!this.lifecycleManager) {
+        return { ...m };
+      }
+      const status = this.lifecycleManager.getEffectiveStatus(providerId, m.id);
+      return {
+        ...m,
+        lifecycleStatus: status,
+      };
+    });
+
+    return annotated.sort((a, b) => {
       if (currentModel) {
         if (a.id === currentModel) { return -1; }
         if (b.id === currentModel) { return 1; }
+      }
+      if (this.lifecycleManager) {
+        const aQuarantined = this.lifecycleManager.isQuarantined(providerId, a.id);
+        const bQuarantined = this.lifecycleManager.isQuarantined(providerId, b.id);
+        if (aQuarantined !== bQuarantined) {
+          return aQuarantined ? 1 : -1;
+        }
+        const aHealthy = a.lifecycleStatus === 'healthy';
+        const bHealthy = b.lifecycleStatus === 'healthy';
+        if (aHealthy !== bHealthy) {
+          return aHealthy ? -1 : 1;
+        }
       }
       return a.id.localeCompare(b.id);
     });

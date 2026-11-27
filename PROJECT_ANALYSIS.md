@@ -160,7 +160,16 @@ graph TD
 - **v0.9.0**: Concluído (Universal Domain & Rule Engine: `.agents`, `.cursor`, `.windsurf`, Copilot, Claude, repositório transversal, matching dinâmico de globs, precedência ponderada, ferramenta `ag_getWorkspaceRules`, slash `/rules`, 40 testes).
 - **v0.10.0**: Concluído (Human-in-the-Loop: cards de aprovação interativa, diff inline side-by-side antes de mutações de disco, botão `🔍 Ver Diff`, ações `Aprovar`/`Pular`/`Sempre nesta sessão`, feedback reflexivo de recusa ao LLM, 47 testes).
 - **v0.11.0**: Concluído (Sub-agentes Paralelos & Swarm Delegation: motor `SubagentManager`, delegação sequencial `ag_delegateTask`, execução concorrente paralela `ag_delegateParallelTasks`, isolamento de contexto, herança de aprovação com diff e bloqueio de recursão, 51 testes).
+- **v0.12.0**: Concluído (Model Auto-Discovery Service L1/L2/L3, Refresh Button na Sidebar, sanitização de modelos obsoletos).
+- **v0.13.0 - v0.13.2**: Concluído (CheckpointManager CoW Time-Travel Rollback, filtro estrito de modelos generativos, timeout de primeiro chunk e conformidade Anti-Vibe Coding, 84 testes).
+- **v0.14.0**: Concluído (Saneamento de Privacidade/CSP do repositório público + `ModelLifecycleManager` com classificação 404/410/402/429, quarentena & cooldown exponencial, auto-heal + retry transparente em Chat/Agent/Planner/Inline, botão Desfazer, comando `Audit Models`, Dashboard Health Registry e preset Google Gemini).
+
+### Próximo Roadmap (`v0.15.0` → `v1.0.0`)
+- **v0.15.0**: Superpoderes de Workspace (FS completo com `createDirectory`/`delete`/`move`/`copy`, grep regex real sem limite de 100 arquivos, LSP nativo, Git read-only, processos em background, multi-root e persistência de Checkpoints).
+- **v0.16.0**: Custom Tool Forge (`.ag/tools/*.tool.json` + meta-tools com Human-in-the-Loop, `ToolRiskLevel` universal, MCP Server sincronizado com `ToolRegistry`, modos `Ask / Plan / Agent`).
+- **v0.17.0**: Agent Engine v2 (Streaming no Agent Loop, Stop/Abort real, Context Budgeter/Auto-Compaction, parser JSON/XML balanceado, execução paralela read-only, integração `PlanExecutor`).
+- **v1.0.0**: Enterprise Polish (Telemetria inline no chat, throttle `rAF`, modularização da Webview, registro `vscode.lm`, CI/CD GitHub Actions).
 
 ---
 
-**Versão:** 0.11.0 | **Última Revisão:** 2026-09-09 07:16:00
+**Versão:** 0.14.0 | **Última Revisão:** 2026-11-27 17:45:00

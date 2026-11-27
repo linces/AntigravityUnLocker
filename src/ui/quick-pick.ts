@@ -90,6 +90,11 @@ export async function showModelPicker(providerManager: ProviderManager): Promise
     } else {
       quickPick.items = models.map((m) => {
         const caps: string[] = [];
+        if (m.lifecycleStatus === 'deprecated') { caps.push('[DEPRECATED]'); }
+        else if (m.lifecycleStatus === 'rate-limited' || m.lifecycleStatus === 'credit-limited') { caps.push('[COOLDOWN]'); }
+        else if (m.lifecycleStatus === 'healthy') { caps.push('[OK]'); }
+        if (m.isFree) { caps.push('[Free]'); }
+        if (m.supportsReasoning) { caps.push('Reasoning'); }
         if (m.supportsVision) { caps.push('$(eye) Vision'); }
         if (m.supportsTools) { caps.push('$(tools) Tools'); }
         if (!m.supportsTools) { caps.push('$(dash) No Tools'); }
@@ -200,6 +205,53 @@ export async function showHealthCheck(providerManager: ProviderManager): Promise
     const latency = status.latencyMs ? `${status.latencyMs}ms` : 'N/A';
     const error = status.error ? ` — ${status.error}` : '';
     lines.push(`- **${id}**: ${statusLabel} — ${latency}${error}`);
+  }
+
+  const doc = await vscode.workspace.openTextDocument({
+    content: lines.join('\n'),
+    language: 'markdown',
+  });
+  await vscode.window.showTextDocument(doc, { preview: true });
+}
+
+/**
+ * Audit configured models (active, inline, fallback) against live catalogs and 1-token probes.
+ */
+export async function showModelAudit(providerManager: ProviderManager): Promise<void> {
+  const report = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: 'AG AI: Auditing configured models (catalog + 1-token probe)...',
+      cancellable: false,
+    },
+    async () => providerManager.auditConfiguredModels(true)
+  );
+
+  const lines: string[] = [
+    '# AG Universal AI — Model Lifecycle Audit Report',
+    '',
+    `Checked at: \`${new Date(report.checkedAt).toISOString()}\``,
+    '',
+    '| Role | Provider | Model | In Live Catalog | Probe | Status | Latency | Replacement |',
+    '| :--- | :--- | :--- | :---: | :---: | :--- | :---: | :--- |',
+  ];
+
+  for (const e of report.entries) {
+    const cat = e.catalogPresent === true ? 'Yes' : e.catalogPresent === false ? 'No' : 'Unknown';
+    const probe = e.probeStatus.toUpperCase();
+    const lat = e.latencyMs !== undefined ? `${e.latencyMs}ms` : 'N/A';
+    const rep = e.recommendedReplacement ? `\`${e.recommendedReplacement}\`` : '-';
+    lines.push(
+      `| ${e.role} | ${e.providerName} | \`${e.modelId}\` | ${cat} | ${probe} | ${e.status} | ${lat} | ${rep} |`
+    );
+  }
+
+  const failures = report.entries.filter((e) => e.error);
+  if (failures.length > 0) {
+    lines.push('', '## Diagnostic Details', '');
+    for (const f of failures) {
+      lines.push(`- **${f.providerId}/${f.modelId}** (${f.role}): ${f.error}`);
+    }
   }
 
   const doc = await vscode.workspace.openTextDocument({

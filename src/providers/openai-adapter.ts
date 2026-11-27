@@ -15,8 +15,8 @@ import type {
   HealthStatus,
   ModelInfo,
 } from './types';
-import { getPreset } from './provider-registry';
 import { isChatGenerativeModel } from './model-discovery';
+import { looksLikeReasoningModel } from './model-lifecycle';
 
 export class OpenAIAdapter implements ILLMProvider {
   public readonly id: string;
@@ -341,9 +341,19 @@ export class OpenAIAdapter implements ILLMProvider {
         const data = (await response.json()) as {
           data?: Array<{
             id: string;
+            name?: string;
             owned_by?: string;
             created?: number;
             object?: string;
+            context_length?: number;
+            max_context_length?: number;
+            context_window?: number;
+            max_output_tokens?: number;
+            max_tokens?: number;
+            top_provider?: { context_length?: number; max_completion_tokens?: number };
+            pricing?: { prompt?: string | number; completion?: string | number };
+            supported_parameters?: string[];
+            architecture?: { modality?: string; input_modalities?: string[] };
           }>;
         };
 
@@ -353,21 +363,58 @@ export class OpenAIAdapter implements ILLMProvider {
 
         return data.data
           .filter((m) => isChatGenerativeModel(m.id))
-          .map((m) => ({
-            id: m.id,
-            name: m.id,
-            vendor: m.owned_by || this.id,
-            maxInputTokens: 128000,
-            maxOutputTokens: 4096,
-            supportsTools: this.looksLikeToolCapable(m.id),
-            supportsVision: this.looksLikeVisionCapable(m.id),
-          }));
+          .map((m) => {
+            const maxInputTokens =
+              m.context_length ||
+              m.max_context_length ||
+              m.context_window ||
+              m.top_provider?.context_length ||
+              128000;
+            const maxOutputTokens =
+              m.top_provider?.max_completion_tokens ||
+              m.max_output_tokens ||
+              m.max_tokens ||
+              4096;
+
+            const promptPrice = m.pricing?.prompt !== undefined ? Number(m.pricing.prompt) : NaN;
+            const completionPrice = m.pricing?.completion !== undefined ? Number(m.pricing.completion) : NaN;
+            const pricingPromptPer1M = !Number.isNaN(promptPrice) ? Math.round(promptPrice * 1_000_000 * 1000) / 1000 : undefined;
+            const pricingCompletionPer1M = !Number.isNaN(completionPrice) ? Math.round(completionPrice * 1_000_000 * 1000) / 1000 : undefined;
+            const isFree =
+              m.id.toLowerCase().endsWith(':free') ||
+              (pricingPromptPer1M === 0 && pricingCompletionPer1M === 0);
+
+            const supportsTools = Array.isArray(m.supported_parameters)
+              ? m.supported_parameters.includes('tools') || m.supported_parameters.includes('tool_choice')
+              : this.looksLikeToolCapable(m.id);
+
+            const inputModalities = m.architecture?.input_modalities;
+            const modality = m.architecture?.modality || '';
+            const supportsVision = Array.isArray(inputModalities)
+              ? inputModalities.includes('image')
+              : modality.includes('image') || this.looksLikeVisionCapable(m.id);
+
+            return {
+              id: m.id,
+              name: m.name || m.id,
+              vendor: m.owned_by || this.id,
+              maxInputTokens,
+              maxOutputTokens,
+              supportsTools,
+              supportsVision,
+              supportsReasoning: looksLikeReasoningModel(m.id),
+              isFree,
+              pricingPromptPer1M,
+              pricingCompletionPer1M,
+            };
+          });
       } catch {
         continue; // Try next endpoint
       }
     }
 
-    return this.getFallbackModels();
+    // Never mask unreachable /models endpoints as live data
+    return [];
   }
 
   private looksLikeToolCapable(modelId: string): boolean {
@@ -395,6 +442,10 @@ export class OpenAIAdapter implements ILLMProvider {
     };
     if (this.apiKey) {
       headers['Authorization'] = `Bearer ${this.apiKey}`;
+    }
+    if (this.id === 'openrouter') {
+      headers['HTTP-Referer'] = 'https://github.com/linces/ag-universal-ai';
+      headers['X-Title'] = 'AG Universal AI';
     }
     return headers;
   }
@@ -455,33 +506,5 @@ export class OpenAIAdapter implements ILLMProvider {
       return currentModel.includes('vision') || currentModel.includes('claude-3') || currentModel.includes('gemini') || currentModel.includes('vl');
     }
     return currentModel.includes('vision') || currentModel.includes('vl');
-  }
-
-  private defaultModelInfo(): ModelInfo {
-    return {
-      id: this.model,
-      name: this.model,
-      vendor: this.id,
-      maxInputTokens: 128000,
-      maxOutputTokens: 4096,
-      supportsTools: true,
-      supportsVision: false,
-    };
-  }
-
-  private getFallbackModels(): ModelInfo[] {
-    const preset = getPreset(this.id);
-    if (preset?.availableModels && preset.availableModels.length > 0) {
-      return preset.availableModels.map((m) => ({
-        id: m,
-        name: m,
-        vendor: this.id,
-        maxInputTokens: 128000,
-        maxOutputTokens: 4096,
-        supportsTools: true,
-        supportsVision: m.toLowerCase().includes('vision') || m.toLowerCase().includes('vl'),
-      }));
-    }
-    return [this.defaultModelInfo()];
   }
 }

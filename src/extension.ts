@@ -28,6 +28,7 @@ import {
   showModelPicker,
   showApiKeyDialog,
   showHealthCheck,
+  showModelAudit,
 } from './ui/quick-pick';
 
 import { SessionManager } from './chat/session-manager';
@@ -173,6 +174,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     vscode.commands.registerCommand('ag-universal-ai.checkHealth', () => {
       showHealthCheck(providerManager);
+    }),
+
+    vscode.commands.registerCommand('ag-universal-ai.auditModels', async () => {
+      await showModelAudit(providerManager);
+      sidebarWebviewProvider.postStateUpdate();
     }),
 
     vscode.commands.registerCommand('ag-universal-ai.refreshModels', async () => {

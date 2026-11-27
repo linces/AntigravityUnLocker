@@ -213,7 +213,7 @@ export class DomainRulesManager implements vscode.Disposable {
   public renderMarkdownSummary(): string {
     const summary = this.getRuleSummary();
     if (summary.totalRules === 0) {
-      return 'ℹ️ **No custom workspace rules detected.**\n\n' +
+      return '**No custom workspace rules detected.**\n\n' +
         'You can define rules in any of the following standard locations:\n' +
         '- `.agents/AGENTS.md` or `AGENTS.md` (Antigravity standard)\n' +
         '- `.cursorrules` or `.cursor/rules/*.mdc` (Cursor standard)\n' +
@@ -353,15 +353,7 @@ export class DomainRulesManager implements vscode.Disposable {
 
   private async scanTransversalDomain(out: WorkspaceRule[]): Promise<void> {
     const config = vscode.workspace.getConfiguration('ag-universal-ai');
-    let domainRepo = config.get<string>('domainRepositoryPath');
-
-    // Default transversal domain path fallback if standard location exists
-    if (!domainRepo) {
-      const fallbackPath = 'E:\\00Dev\\agent skills e mais prod';
-      if (fs.existsSync(fallbackPath)) {
-        domainRepo = fallbackPath;
-      }
-    }
+    const domainRepo = config.get<string>('domainRepositoryPath') || process.env.AG_DOMAIN_REPO_PATH;
 
     if (!domainRepo || !fs.existsSync(domainRepo)) {
       return;

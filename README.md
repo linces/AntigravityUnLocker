@@ -3,9 +3,9 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Status-Active-brightgreen?style=for-the-badge&logo=github" alt="Status" />
   <img src="https://img.shields.io/badge/Platform-VS%20Code%20%7C%20Antigravity%20IDE-blue?style=for-the-badge&logo=visualstudiocode" alt="Platform" />
-  <img src="https://img.shields.io/badge/Providers-13-purple?style=for-the-badge&logo=openai" alt="Providers" />
-  <img src="https://img.shields.io/badge/Tests-84%20passing-brightgreen?style=for-the-badge&logo=mocha" alt="Tests" />
-  <img src="https://img.shields.io/badge/Version-0.13.2-green?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/Providers-14-purple?style=for-the-badge&logo=openai" alt="Providers" />
+  <img src="https://img.shields.io/badge/Tests-102%20passing-brightgreen?style=for-the-badge&logo=mocha" alt="Tests" />
+  <img src="https://img.shields.io/badge/Version-0.14.0-green?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/License-MIT-brightgreen?style=for-the-badge&logo=opensourceinitiative" alt="License" />
 </p>
 
@@ -60,23 +60,24 @@ The platform consolidates AI capabilities directly into the VS Code extension ho
 
 ---
 
-## 🔌 13 Supported AI Providers (2 Local + 11 Cloud)
+## 🔌 14 Supported AI Providers (2 Local + 12 Cloud)
 
 | Provider | Type | Default Model | Key Features |
 | :--- | :--- | :--- | :--- |
 | **Ollama** | 🏠 Local | `qwen2.5-coder:14b` | 100% offline, free, auto-model discovery |
 | **LM Studio** | 🏠 Local | `local-model` | GGUF models, free, offline |
 | **OpenAI** | ☁️ Cloud | `gpt-4o` | GPT-4o, o1, o3-mini |
-| **Groq** | ☁️ Cloud | `llama-3.3-70b-versatile` | Ultra-fast LPU inference |
+| **Groq** | ☁️ Cloud | `openai/gpt-oss-120b` | Ultra-fast LPU inference |
 | **OpenRouter** | ☁️ Cloud | `qwen/qwen-2.5-coder-32b-instruct` | Multi-model routing |
-| **DashScope** | ☁️ Cloud | `qwen3.8-max-preview` | Qwen 3.8 (2.4T MoE), Qwen 2.5 Coder |
-| **Moonshot AI** | ☁️ Cloud | `kimi-k3` | Kimi K3, 1M token context |
+| **DashScope** | ☁️ Cloud | `qwen-max` | Qwen Max, Plus, 2.5 Coder |
+| **Moonshot AI** | ☁️ Cloud | `moonshot-v1-8k` | Kimi K1.5, long context |
 | **DeepSeek** | ☁️ Cloud | `deepseek-chat` | V3, R1 reasoning models |
 | **SiliconFlow** | ☁️ Cloud | `Qwen/Qwen2.5-Coder-32B-Instruct` | High-speed open models |
 | **Together AI** | ☁️ Cloud | `Qwen/Qwen2.5-Coder-32B-Instruct` | Open-source model hosting |
-| **Fireworks AI** | ☁️ Cloud | `qwen2p5-coder-32b-instruct` | High-speed function calling |
-| **NVIDIA NIM** | ☁️ Cloud | `meta/llama-3.3-70b-instruct` | Llama 3.3 70B, Nemotron, DeepSeek R1 |
+| **Fireworks AI** | ☁️ Cloud | `accounts/fireworks/models/qwen2p5-coder-32b-instruct` | High-speed function calling |
+| **NVIDIA NIM** | ☁️ Cloud | `mistralai/mistral-large-2-instruct` | Mistral Large 2, Codestral, Gemma |
 | **Z.ai (GLM)** | ☁️ Cloud | `glm-5.2` | GLM-5.2 flagship open-source, 1M context |
+| **Google Gemini** | ☁️ Cloud | `gemini-2.5-flash` | Gemini 2.5 Flash & Pro (OpenAI-compat) |
 
 ---
 
@@ -178,7 +179,13 @@ Para consumo direto pelo AG Universal AI sem necessidade de daemons intermediár
 ### Conformidade Rigorosa Anti-Vibe Coding (Enterprise B2B Standard)
 - **Eliminação Integral de Vibe Coding**: Zero emojis na interface, botões, modais, headers e toasts.
 - **Design System Sóbrio**: Tipografia geométrica limpa, ícones vetoriais SVG inline, superfícies 100% opacas sem glassmorphism distrativo e sombras neutras em `rgba(0,0,0,0.x)`.
-- **Linter & Pre-Commit Hook**: Script de auditoria automatizado (`npm run lint:vibe`) integrado ao pre-commit hook do Git para assegurar zero regressões estéticas no ciclo de desenvolvimento.
+- **Esteira Sentinela Transversal (6 Camadas)**: Aderência integral ao processo canônico Anti-Vibe Coding do domínio transversal `[dev]` ([AGENTS.md](./.agents/AGENTS.md)), com regras no ESLint (`npm run lint`), hook `pre-commit` oficial, auditoria via `npm run lint:vibe`, contrato automatizado de UI em `npm test` e gatekeeper em `prepackage`/`vscode:prepublish`.
+
+### Model Lifecycle, Health Probing & Auto-Healing (`ModelLifecycleManager`)
+- **Zero-Masking Live Catalogs**: `OpenAIAdapter.listModels()` e `ModelDiscoveryService` mantêm estritamente os modelos vivos retornados pela API sem ressuscitar presets obsoletos.
+- **Classificador & Quarentena Inteligente**: Distingue `404/410 Gone` (quarentena 7 dias), `402 Payment Required` (downscale defensivo para `max_tokens: 750` antes de failover), `429/503` (cooldown exponencial 2m → 10m → 30m), `400 tool_use unsupported` (downgrade para fallback JSON sem matar o modelo) e erros de rede/auth.
+- **Auto-Heal + Retry Transparente**: Chat, Stream, Agent Engine, Planner, `@ag` e Inline Completion migram automaticamente para o melhor substituto vivo ranqueado (por capacidades, família e faixa `:free`) e exibem banner com botão **`Desfazer`** na Sidebar.
+- **Auditoria Sob Demanda & Telemetria**: Comando `AG AI: Audit & Heal Models` (`ag-universal-ai.auditModels`), botão **Audit Models** no Dashboard e tabela **Model Health & Quarantine Registry**.
 
 ### Telemetria & Dashboard Interativo
 - Métricas em tempo real (requisições, taxa de sucesso %, latência ms e uso de tokens).
@@ -209,4 +216,4 @@ Abra a barra lateral de IA e digite `@ag` ou interaja diretamente pelo painel in
 
 ---
 
-**Versão:** 0.13.2 | **Última Revisão:** 2026-09-24 23:30:00
+**Versão:** 0.14.0 | **Última Revisão:** 2026-11-27 17:45:00

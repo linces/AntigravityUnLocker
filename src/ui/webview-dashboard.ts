@@ -58,6 +58,15 @@ export class AGWebviewDashboard {
             providerManager.clearMetrics();
             vscode.window.showInformationMessage('Telemetry metrics cleared.');
             break;
+          case 'auditModels':
+            await vscode.commands.executeCommand('ag-universal-ai.auditModels');
+            AGWebviewDashboard.updateState(providerManager);
+            break;
+          case 'clearQuarantine':
+            providerManager.lifecycleManager.clearQuarantine();
+            vscode.window.showInformationMessage('AG AI: Model quarantine & lifecycle cache cleared.');
+            AGWebviewDashboard.updateState(providerManager);
+            break;
           case 'refresh':
             AGWebviewDashboard.updateState(providerManager);
             break;
@@ -77,8 +86,11 @@ export class AGWebviewDashboard {
     const onHealth = providerManager.onDidChangeHealth(() => {
       AGWebviewDashboard.updateState(providerManager);
     });
+    const onHeal = providerManager.onDidHealModel(() => {
+      AGWebviewDashboard.updateState(providerManager);
+    });
 
-    AGWebviewDashboard.disposables.push(onMetrics, onProvider, onHealth);
+    AGWebviewDashboard.disposables.push(onMetrics, onProvider, onHealth, onHeal);
 
     panel.onDidDispose(() => {
       AGWebviewDashboard.currentPanel = undefined;
@@ -107,6 +119,18 @@ export class AGWebviewDashboard {
       ? Math.round((successCount / totalRequests) * 100)
       : 100;
 
+    const modelHealth = providerManager.lifecycleManager
+      ? providerManager.lifecycleManager.getAllRecords().map((r) => ({
+          providerId: r.providerId,
+          modelId: r.modelId,
+          status: providerManager.lifecycleManager.getEffectiveStatus(r.providerId, r.modelId),
+          failureKind: r.failureKind || '',
+          failureCount: r.failureCount,
+          avgLatencyMs: r.avgLatencyMs,
+          lastError: r.lastError || '',
+        }))
+      : [];
+
     const payload = {
       type: 'state',
       activeId: activeProvider?.id || 'groq',
@@ -122,7 +146,11 @@ export class AGWebviewDashboard {
         model: p.config.model,
         url: p.config.baseUrl,
         isActive: p.id === activeProvider?.id,
+        healthStatus: providerManager.lifecycleManager
+          ? providerManager.lifecycleManager.getEffectiveStatus(p.id, p.config.model)
+          : 'unknown',
       })),
+      modelHealth,
       logs: metrics.slice(-25).reverse().map((m) => ({
         time: m.timestamp.substring(11, 19),
         providerId: m.providerId,
@@ -193,6 +221,12 @@ export class AGWebviewDashboard {
     .card h3 { font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 6px; display: flex; align-items: center; justify-content: space-between; }
     .card p { font-size: 11px; opacity: 0.8; margin-top: 3px; word-break: break-all; }
     .card-badge { font-size: 9px; padding: 2px 6px; border-radius: 10px; background: #4caf50; color: #000000; font-weight: 800; }
+    .status-pill { font-size: 9px; padding: 2px 6px; border-radius: 4px; font-weight: 700; text-transform: uppercase; background: #1e293b; color: #94a3b8; border: 1px solid #334155; }
+    .status-pill.healthy { background: #14331d; color: #4caf50; border-color: #2e7d32; }
+    .status-pill.deprecated { background: #3b1717; color: #f87171; border-color: #991b1b; }
+    .status-pill.rate-limited, .status-pill.credit-limited { background: #3b2a12; color: #fbbf24; border-color: #92400e; }
+    .status-pill.no-tools { background: #1e293b; color: #38bdf8; border-color: #0284c7; }
+    .sec-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; margin-top: 24px; }
 
     table { width: 100%; border-collapse: collapse; background: var(--card-bg); border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
     th, td { padding: 10px 12px; text-align: left; font-size: 12px; border-bottom: 1px solid var(--border); }
@@ -208,6 +242,7 @@ export class AGWebviewDashboard {
   <div class="hdr">
     <h1>AG Universal AI — Telemetry & Provider Dashboard</h1>
     <div class="hdr-actions">
+      <button class="btn" id="btnAuditModels">Audit Models</button>
       <button class="btn" id="btnRefresh">Refresh</button>
       <button class="btn btn-danger" id="btnClear">Clear Telemetry</button>
     </div>
@@ -224,6 +259,26 @@ export class AGWebviewDashboard {
 
   <div class="sec-title">Registered AI Providers (Click card to activate)</div>
   <div class="providers-grid" id="providersGrid"></div>
+
+  <div class="sec-header">
+    <div class="sec-title" style="margin-bottom: 0;">Model Health & Quarantine Registry</div>
+    <button class="btn" id="btnClearQuarantine">Clear Quarantine</button>
+  </div>
+  <table style="margin-bottom: 28px;">
+    <thead>
+      <tr>
+        <th>Provider</th>
+        <th>Model</th>
+        <th>Status</th>
+        <th>Failures</th>
+        <th>Avg Latency</th>
+        <th>Last Diagnostic</th>
+      </tr>
+    </thead>
+    <tbody id="healthTableBody">
+      <tr><td colspan="6" style="text-align: center; opacity: 0.6; padding: 16px;">No model health events recorded yet. Run Audit Models or chat to populate.</td></tr>
+    </tbody>
+  </table>
 
   <div class="sec-title">Live Request Telemetry Log</div>
   <table>
@@ -264,11 +319,16 @@ export class AGWebviewDashboard {
       if(vscode) vscode.postMessage(data);
     }
 
+    var btnAuditModels = document.getElementById('btnAuditModels');
+    var btnClearQuarantine = document.getElementById('btnClearQuarantine');
     var btnRefresh = document.getElementById('btnRefresh');
     var btnClear = document.getElementById('btnClear');
     var providersGrid = document.getElementById('providersGrid');
+    var healthTableBody = document.getElementById('healthTableBody');
     var logTableBody = document.getElementById('logTableBody');
 
+    if(btnAuditModels) btnAuditModels.addEventListener('click', function(){ postMsg({type:'auditModels'}); });
+    if(btnClearQuarantine) btnClearQuarantine.addEventListener('click', function(){ postMsg({type:'clearQuarantine'}); });
     if(btnRefresh) btnRefresh.addEventListener('click', function(){ postMsg({type:'refresh'}); });
     if(btnClear) btnClear.addEventListener('click', function(){ postMsg({type:'clearMetrics'}); });
 
@@ -298,11 +358,33 @@ export class AGWebviewDashboard {
         var d = document.createElement('div');
         d.className = 'card' + (p.isActive ? ' active' : '');
         d.setAttribute('data-id', p.id);
-        d.innerHTML = '<h3>' + esc(p.name) + (p.isActive ? ' <span class="card-badge">ACTIVE</span>':'') + '</h3>' +
+        var hStatus = p.healthStatus && p.healthStatus !== 'unknown'
+          ? ' <span class="status-pill ' + esc(p.healthStatus) + '">' + esc(p.healthStatus) + '</span>'
+          : '';
+        d.innerHTML = '<h3>' + esc(p.name) + '<span>' + hStatus + (p.isActive ? ' <span class="card-badge">ACTIVE</span>' : '') + '</span></h3>' +
                       '<p><strong>Model:</strong> ' + esc(p.model) + '</p>' +
                       '<p><strong>Endpoint:</strong> ' + esc(p.url) + '</p>';
         providersGrid.appendChild(d);
       });
+
+      // Render Model Health Registry
+      if(healthTableBody) {
+        if(!m.modelHealth || m.modelHealth.length === 0){
+          healthTableBody.innerHTML = '<tr><td colspan="6" style="text-align: center; opacity: 0.6; padding: 16px;">No model health events recorded yet. Run Audit Models or chat to populate.</td></tr>';
+        } else {
+          healthTableBody.innerHTML = '';
+          m.modelHealth.forEach(function(h){
+            var tr = document.createElement('tr');
+            tr.innerHTML = '<td><strong>' + esc(h.providerId) + '</strong></td>' +
+                           '<td>' + esc(h.modelId) + '</td>' +
+                           '<td><span class="status-pill ' + esc(h.status) + '">' + esc(h.status) + '</span></td>' +
+                           '<td>' + (h.failureCount || 0) + '</td>' +
+                           '<td>' + (h.avgLatencyMs !== undefined ? h.avgLatencyMs + 'ms' : 'N/A') + '</td>' +
+                           '<td>' + esc(h.lastError || (h.failureKind ? h.failureKind : 'OK')) + '</td>';
+            healthTableBody.appendChild(tr);
+          });
+        }
+      }
 
       // Render Table
       if(!m.logs || m.logs.length === 0){

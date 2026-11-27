@@ -17,3 +17,5 @@ import './tool-approval.test';
 import './subagent.test';
 import './model-discovery.test';
 import './checkpoint-manager.test';
+import './model-lifecycle.test';
+import './anti-vibe-contract.test';

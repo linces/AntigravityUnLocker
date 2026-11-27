@@ -94,7 +94,9 @@ export class AgentEngine implements vscode.Disposable {
     let iterations = 0;
     let finalResponse = '';
 
-    let useNativeTools = true;
+    let useNativeTools = this.providerManager.lifecycleManager
+      ? this.providerManager.lifecycleManager.doesModelSupportNativeTools(provider.id, provider.config.model)
+      : true;
     let fallbackPromptAppended = false;
 
     const config = vscode.workspace.getConfiguration('ag-universal-ai');
@@ -124,21 +126,51 @@ export class AgentEngine implements vscode.Disposable {
 
       this.log(`Agent iteration ${iterations}/${MAX_ITERATIONS}`);
 
+      const hasResilience = typeof (this.providerManager as any).chatWithResilience === 'function';
       let response;
       if (useNativeTools) {
         try {
-          response = await provider.chat({
-            model: provider.config.model,
-            messages,
-            tools,
-            tool_choice: 'auto',
-            temperature: 0.3,
-            stream: false,
-          });
+          if (hasResilience) {
+            const resilient = await this.providerManager.chatWithResilience(
+              {
+                model: provider.config.model,
+                messages,
+                tools,
+                tool_choice: 'auto',
+                temperature: 0.3,
+                stream: false,
+              },
+              {
+                requireTools: true,
+                signal: undefined,
+                onHeal: (ev) => {
+                  emit(`\n> **[Model Auto-Heal]** \`${ev.previousModel}\` -> \`${ev.newProviderId}/${ev.newModel}\` (${ev.failureKind})\n\n`);
+                },
+              }
+            );
+            response = resilient.response;
+          } else {
+            response = await provider.chat({
+              model: provider.config.model,
+              messages,
+              tools,
+              tool_choice: 'auto',
+              temperature: 0.3,
+              stream: false,
+            });
+          }
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
-          this.log(`Native tool payload rejected by ${provider.name}: ${msg}. Retrying without native tools payload...`);
-          useNativeTools = false;
+          const kind = this.providerManager.lifecycleManager
+            ? this.providerManager.lifecycleManager.classifyError(err).kind
+            : 'tools-unsupported';
+
+          if (kind === 'tools-unsupported' || kind === 'unknown' || !hasResilience) {
+            this.log(`Native tool payload rejected by ${provider.name}: ${msg}. Retrying without native tools payload...`);
+            useNativeTools = false;
+          } else {
+            throw err;
+          }
         }
       }
 
@@ -148,12 +180,31 @@ export class AgentEngine implements vscode.Disposable {
           fallbackPromptAppended = true;
         }
 
-        response = await provider.chat({
-          model: provider.config.model,
-          messages,
-          temperature: 0.3,
-          stream: false,
-        });
+        const activeNow = this.providerManager.getActiveProvider() || provider;
+        if (hasResilience) {
+          const resilient = await this.providerManager.chatWithResilience(
+            {
+              model: activeNow.config.model,
+              messages,
+              temperature: 0.3,
+              stream: false,
+            },
+            {
+              requireTools: false,
+              onHeal: (ev) => {
+                emit(`\n> **[Model Auto-Heal]** \`${ev.previousModel}\` -> \`${ev.newProviderId}/${ev.newModel}\` (${ev.failureKind})\n\n`);
+              },
+            }
+          );
+          response = resilient.response;
+        } else {
+          response = await activeNow.chat({
+            model: activeNow.config.model,
+            messages,
+            temperature: 0.3,
+            stream: false,
+          });
+        }
       }
 
       const choice = response.choices[0];

@@ -42,6 +42,10 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     this.checkpointManager = checkpointManager;
     this.disposables.push(
       this.providerManager.onDidChangeProvider(() => this.postStateUpdate()),
+      this.providerManager.onDidHealModel((event) => {
+        this.post({ type: 'modelHealed', event });
+        this.postStateUpdate();
+      }),
       this.sessionManager.onDidChangeSession(() => {
         this.sessionAutoApprove = false;
         this.cancelPendingApprovals('Session switched');
@@ -121,6 +125,19 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
               await this.providerManager.refreshModels(activeProviderId);
               await this.postStateUpdate();
             }
+            break;
+          }
+          case 'undoModelHeal': {
+            const reverted = await this.providerManager.undoLastHeal();
+            if (reverted) {
+              await this.postStateUpdate();
+              vscode.window.showInformationMessage('AG AI: Reverted to previous provider/model.');
+            }
+            break;
+          }
+          case 'auditModels': {
+            await vscode.commands.executeCommand('ag-universal-ai.auditModels');
+            await this.postStateUpdate();
             break;
           }
           case 'saveKey':
@@ -253,8 +270,8 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
             let targetPath = msg.path;
             if (!targetPath || !targetPath.trim()) {
               targetPath = await vscode.window.showInputBox({
-                prompt: 'Enter file path to create in workspace (e.g., "SECURITY_AUDIT_PulsePrice.md")',
-                placeHolder: 'SECURITY_AUDIT_PulsePrice.md',
+                prompt: 'Enter file path to create in workspace (e.g., "docs/output.md")',
+                placeHolder: 'docs/output.md',
               });
             }
             if (targetPath) {
@@ -284,7 +301,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
               );
               this.post({
                 type: 'chunk',
-                text: `\n\n⏪ **[Time-Travel Rollback]** Revertido com sucesso para o checkpoint \`${res.checkpointId}\`!\n- Arquivos restaurados: ${res.restoredFiles.length}\n- Arquivos criados removidos: ${res.deletedFiles.length}\n\n`,
+                text: `\n\n**[Time-Travel Rollback]** Revertido com sucesso para o checkpoint \`${res.checkpointId}\`!\n- Arquivos restaurados: ${res.restoredFiles.length}\n- Arquivos criados removidos: ${res.deletedFiles.length}\n\n`,
               });
             } else {
               const errs = res.errors.map((e) => e.error).join('; ');
@@ -486,38 +503,31 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
 
     this.log(`Calling ${provider.name} (${provider.config.model})...`);
 
-    const startTime = Date.now();
-    const promptChars = msgs.reduce((acc, m) => acc + (typeof m.content === 'string' ? m.content.length : 0), 0);
-    const promptTokensEst = Math.ceil(promptChars / 4);
-
     let full = '';
     try {
-      const stream = provider.stream({
-        model: provider.config.model,
-        messages: msgs,
-        temperature: 0.7,
-        stream: true,
-      });
+      const stream = this.providerManager.streamWithResilience(
+        {
+          model: provider.config.model,
+          messages: msgs,
+          temperature: 0.7,
+          stream: true,
+        },
+        {
+          requireVision: Boolean(images && images.length > 0),
+          onHeal: (event) => {
+            this.post({ type: 'modelHealed', event });
+            this.postStateUpdate();
+          },
+        }
+      );
 
       for await (const chunk of stream) {
         full += chunk;
         this.post({ type: 'chunk', text: chunk });
       }
-
-      const latencyMs = Date.now() - startTime;
-      const completionTokensEst = Math.ceil(full.length / 4);
-      this.providerManager.recordMetric({
-        providerId: provider.id,
-        model: provider.config.model,
-        isStream: true,
-        promptTokens: promptTokensEst,
-        completionTokens: completionTokensEst,
-        latencyMs,
-        status: 'success',
-      });
     } catch (err: unknown) {
       const rawMsg = err instanceof Error ? err.message : String(err);
-      this.log(`Provider ${provider.id} failed: ${rawMsg}`);
+      this.log(`Provider ${provider.id} failed after resilience: ${rawMsg}`);
 
       // Format clean, actionable user diagnostic message
       let formattedMsg = rawMsg;
@@ -525,92 +535,26 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         formattedMsg = `**Authentication Failed**: Invalid or missing API key for **${provider.name}**.\n\nPlease enter a valid API key in the key input bar below and click Save, or run command \`AG AI: Set API Key for Provider\`.`;
       } else if (rawMsg.includes('ECONNREFUSED') || rawMsg.toLowerCase().includes('fetch failed')) {
         formattedMsg = `**Connection Refused**: Could not reach **${provider.name}** at \`${provider.config.baseUrl}\`.\n\nMake sure the local server (e.g. Ollama / LM Studio) is running and accessible on your machine.`;
-      } else if (rawMsg.includes('404') || rawMsg.toLowerCase().includes('not found')) {
-        const healed = await this.providerManager.handleModelFailure(provider.id, provider.config.model);
-        if (healed) {
-          formattedMsg = `**Model Not Found**: The model \`${provider.config.model}\` was not recognized or has been decommissioned by **${provider.name}**.\n\n**Auto-Healed**: Switched automatically to verified default model \`${healed}\`. Please retry your message!`;
-          await this.postStateUpdate();
-        } else {
-          formattedMsg = `**Model Not Found**: The model \`${provider.config.model}\` was not recognized by **${provider.name}**.\n\nSelect a different model using the model dropdown below.`;
-        }
+      } else if (rawMsg.includes('402') || rawMsg.toLowerCase().includes('credits') || rawMsg.toLowerCase().includes('payment required')) {
+        formattedMsg = `**Credit / Token Limit Reached (402)**: ${rawMsg}\n\nTry selecting a \`:free\` model or adding credits on **${provider.name}**.`;
+      } else if (rawMsg.includes('404') || rawMsg.includes('410') || rawMsg.toLowerCase().includes('not found') || rawMsg.toLowerCase().includes('deprecated')) {
+        formattedMsg = `**Model Unavailable / Deprecated**: No live replacement succeeded on **${provider.name}**.\n\nRun \`AG AI: Audit & Heal Models\` or select another model/provider below.`;
       } else if (rawMsg.includes('400') && (rawMsg.toLowerCase().includes('reduce the length') || rawMsg.toLowerCase().includes('prompt-guard'))) {
-        const healed = await this.providerManager.handleModelFailure(provider.id, provider.config.model);
-        if (healed) {
-          formattedMsg = `**Non-Chat Model Error**: The selected model \`${provider.config.model}\` is a security/classification guardrail, not a generative chat model.\n\n**Auto-Healed**: Switched automatically to verified chat model \`${healed}\`. Please retry your message!`;
-          await this.postStateUpdate();
-        } else {
-          formattedMsg = `**Non-Chat Model Error**: The selected model \`${provider.config.model}\` does not support chat completion.\n\nPlease select a chat model from the dropdown.`;
-        }
+        formattedMsg = `**Non-Chat Model Error**: The selected model \`${provider.config.model}\` does not support chat completion.\n\nPlease select a chat model from the dropdown.`;
       } else if (rawMsg.toLowerCase().includes('aborted') || rawMsg.toLowerCase().includes('não respondeu nos primeiros')) {
         formattedMsg = `**Timeout / Unresponsive Model**: ${rawMsg}\n\nThe provider queue may be saturated or the model is cold-starting. Try selecting a lighter or more stable model in the dropdown.`;
       }
 
-      const latencyMs = Date.now() - startTime;
-      this.providerManager.recordMetric({
-        providerId: provider.id,
-        model: provider.config.model,
-        isStream: true,
-        promptTokens: promptTokensEst,
-        completionTokens: 0,
-        latencyMs,
-        status: 'error',
-        errorMessage: rawMsg,
-      });
-
-      // Fallback
-      const config = vscode.workspace.getConfiguration('ag-universal-ai');
-      const fallbackList = config.get<string[]>('fallbackProviders', []);
-      let fbId = fallbackList.find(id => id !== provider.id && this.providerManager.getProvider(id));
-      if (!fbId && provider.id !== 'ollama-local' && this.providerManager.getProvider('ollama-local')) {
-        fbId = 'ollama-local';
-      }
-
-      const fb = fbId ? this.providerManager.getProvider(fbId) : undefined;
-      const fbHealth = fb ? await fb.health() : undefined;
-
-      if (fb && (fb.id !== 'ollama-local' || fbHealth?.isHealthy)) {
-        this.log(`Falling back to ${fb.name}`);
-        this.post({ type: 'chunk', text: `\n[Notice] ${provider.name} failed. Trying ${fb.name}...\n\n` });
-        const fbStartTime = Date.now();
-        try {
-          const s2 = fb.stream({ model: fb.config.model, messages: msgs, temperature: 0.7, stream: true });
-          let fbFull = '';
-          for await (const c of s2) { fbFull += c; full += c; this.post({ type: 'chunk', text: c }); }
-
-          this.providerManager.recordMetric({
-            providerId: fb.id,
-            model: fb.config.model,
-            isStream: true,
-            promptTokens: promptTokensEst,
-            completionTokens: Math.ceil(fbFull.length / 4),
-            latencyMs: Date.now() - fbStartTime,
-            status: 'success',
-          });
-        } catch (e2: unknown) {
-          const m2 = e2 instanceof Error ? e2.message : String(e2);
-          full = `[Error] ${provider.name}: ${formattedMsg}\n[Error] ${fb.name}: ${m2}`;
-          this.providerManager.recordMetric({
-            providerId: fb.id,
-            model: fb.config.model,
-            isStream: true,
-            promptTokens: promptTokensEst,
-            completionTokens: 0,
-            latencyMs: Date.now() - fbStartTime,
-            status: 'error',
-            errorMessage: m2,
-          });
-        }
-      } else {
-        full = `[Error] ${provider.name}: ${formattedMsg}`;
-      }
+      full = `[Error] ${provider.name}: ${formattedMsg}`;
     }
 
+    const latestProvider = this.providerManager.getActiveProvider() || provider;
     if (full) {
       await this.sessionManager.addMessage(
         'assistant',
         full,
-        provider.id,
-        provider.config.model
+        latestProvider.id,
+        latestProvider.config.model
       );
     }
     this.post({ type: 'done', text: full });
@@ -771,6 +715,17 @@ Execute the planned steps systematically using available tools. Be concise, veri
       ...(ap?.config.model ? [ap.config.model] : []),
       ...cachedModels.map(m => m.id),
     ]));
+    const buildModelMeta = (list: typeof cachedModels) => {
+      const meta: Record<string, { status?: string; isFree?: boolean; supportsReasoning?: boolean }> = {};
+      for (const m of list) {
+        meta[m.id] = {
+          status: m.lifecycleStatus,
+          isFree: m.isFree,
+          supportsReasoning: m.supportsReasoning,
+        };
+      }
+      return meta;
+    };
     const ruleCount = this.domainRulesManager?.getRuleSummary().totalRules || 0;
     const cachedSource = this.providerManager.getModelDiscoverySource(activeId);
     this.post({
@@ -781,6 +736,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       history: activeSession.messages,
       active: ap ? { id: ap.id, name: ap.name, model: ap.config.model, url: ap.config.baseUrl, hasKey: !!ap.config.apiKey } : null,
       models: initialModels,
+      modelMeta: buildModelMeta(cachedModels),
       modelSource: cachedSource || 'preset-fallback',
       providers: presets,
       ruleCount,
@@ -790,9 +746,11 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
     // 2. Live discovery fetch (async, non-blocking)
     let models: string[] = [];
+    let liveModelInfos: typeof cachedModels = [];
     let modelSource = 'preset-fallback';
     try {
       const modelInfos = await this.providerManager.listModels(ap.id);
+      liveModelInfos = modelInfos;
       models = modelInfos.map((m) => m.id);
       modelSource = this.providerManager.getModelDiscoverySource(ap.id) || 'live';
     } catch {
@@ -801,6 +759,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
     if (models.length === 0) {
       models = initialModels;
+      liveModelInfos = cachedModels;
     }
 
     // 3. Stale check: Drop if a newer state update was triggered
@@ -820,6 +779,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       history: activeSession.messages,
       active: { id: ap.id, name: ap.name, model: ap.config.model, url: ap.config.baseUrl, hasKey: !!ap.config.apiKey },
       models,
+      modelMeta: buildModelMeta(liveModelInfos),
       modelSource,
       providers: presets,
       ruleCount,
@@ -860,7 +820,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
     const activeId = this.providerManager.getActiveProviderId() || 'groq';
     const opts = getAllPresets().map(p =>
       '<option value="' + p.id + '"' + (p.id === activeId ? ' selected' : '') + '>' +
-      (p.id === activeId ? '⭐ ' : '') + p.name + (p.isLocal ? ' (Local)' : '') +
+      (p.id === activeId ? '[Active] ' : '') + p.name + (p.isLocal ? ' (Local)' : '') +
       '</option>'
     ).join('');
 
@@ -878,7 +838,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
     return '<!DOCTYPE html>\n<html lang="en">\n<head>\n' +
       '<meta charset="UTF-8">\n' +
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src ' + csp + ' https: data: blob:; font-src ' + csp + ' https: data:; style-src ' + csp + ' \'unsafe-inline\'; script-src ' + csp + ' \'nonce-' + nonce + '\' \'unsafe-inline\' \'unsafe-eval\'; connect-src ' + csp + ' https: http: ws: wss:;">\n' +
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src ' + csp + ' https: data: blob:; font-src ' + csp + ' https: data:; style-src ' + csp + ' \'unsafe-inline\'; script-src ' + csp + ' \'nonce-' + nonce + '\'; connect-src ' + csp + ' https: http: ws: wss:;">\n' +
       '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n' +
       '<style>\n' + this.getCss() + '\n</style>\n' +
       '</head>\n<body>\n' +
@@ -999,6 +959,13 @@ Execute the planned steps systematically using available tools. Be concise, veri
       .approval-status-tag { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 4px; }
       .approval-status-tag.approved { background: rgba(76, 175, 80, 0.2); color: #81c784; }
       .approval-status-tag.skipped { background: rgba(255, 152, 0, 0.2); color: #ffb74d; }
+
+      .heal-banner { background: #18202c; border: 1px solid #0284c7; border-left: 4px solid #0284c7; border-radius: 8px; padding: 8px 12px; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); animation: fi .2s ease; }
+      .heal-hdr { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 600; color: #7dd3fc; }
+      .heal-detail { font-size: 11px; color: var(--fg); line-height: 1.4; }
+      .heal-actions { display: flex; gap: 6px; align-items: center; }
+      .btn-undo-heal { background: #1e293b; border: 1px solid #334155; color: #e2e8f0; padding: 3px 9px; border-radius: 4px; font-size: 10px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
+      .btn-undo-heal:hover { background: #334155; border-color: #475569; }
     `;
   }
 
@@ -1486,6 +1453,15 @@ Execute the planned steps systematically using available tools. Be concise, veri
       window.__agPost('inspectCheckpointDiff', { checkpointId: id });
       return;
     }
+
+    var undoHealBtn = t.classList && t.classList.contains('btn-undo-heal') ? t : t.closest('.btn-undo-heal');
+    if(undoHealBtn){
+      e.preventDefault();
+      window.__agPost('undoModelHeal', {});
+      undoHealBtn.textContent = 'Revertido';
+      undoHealBtn.disabled = true;
+      return;
+    }
   });
 
   // ─── Clipboard Paste Handler - Screenshots ───
@@ -1788,10 +1764,18 @@ Execute the planned steps systematically using available tools. Be concise, veri
             var curModel = m.active ? m.active.model : '';
             if(m.models && m.models.length > 0){
               var foundActive = false;
+              var metaMap = m.modelMeta || {};
               m.models.forEach(function(mdl){
                 var o = document.createElement('option');
                 o.value = mdl;
-                o.textContent = mdl;
+                var meta = metaMap[mdl];
+                var suffix = '';
+                if(meta){
+                  if(meta.isFree) suffix += ' [Free]';
+                  if(meta.status === 'deprecated') suffix += ' [Deprecated]';
+                  else if(meta.status === 'rate-limited' || meta.status === 'credit-limited') suffix += ' [Cooldown]';
+                }
+                o.textContent = mdl + suffix;
                 if(mdl === curModel) foundActive = true;
                 sModel.appendChild(o);
               });
@@ -1915,6 +1899,27 @@ Execute the planned steps systematically using available tools. Be concise, veri
           '<button type="button" class="btn-ckpt btn-ckpt-diff" data-id="' + esc(m.id) + '">Inspecionar Mudanças</button>' +
           '</div>';
 
+        card.innerHTML = html;
+        chatEl.appendChild(card);
+        bot();
+      }
+      else if(m.type === 'modelHealed' && m.event){
+        var chatEl = getChat();
+        if(!chatEl) return;
+        var evData = m.event;
+        var card = document.createElement('div');
+        card.className = 'heal-banner';
+        var html = '<div class="heal-hdr">' +
+          '<span>Auto-Heal: Modelo Substituido</span>' +
+          '<span class="approval-badge">' + esc(evData.failureKind || 'healed') + '</span>' +
+          '</div>' +
+          '<div class="heal-detail">' +
+          '<code>' + esc(evData.previousModel) + '</code> &rarr; <code>' + esc(evData.newProviderId + '/' + evData.newModel) + '</code>' +
+          (evData.reason ? '<br><span style="opacity:0.75">' + esc(evData.reason) + '</span>' : '') +
+          '</div>';
+        if(evData.persisted){
+          html += '<div class="heal-actions"><button type="button" class="btn-undo-heal">Desfazer</button></div>';
+        }
         card.innerHTML = html;
         chatEl.appendChild(card);
         bot();

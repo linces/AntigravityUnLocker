@@ -3,6 +3,9 @@
 ## 🏛️ DOMAIN [DEV] MANDATE & COGNITIVE HARNESS
 
 This project strictly operates under the **`[dev]` Transversal Domain Rules**:
+0. **Irrevocable Subordination to Transversal Domains**:
+   - Every repository in the ecosystem is strictly subordinate to the canonical policies, skills, templates, triggers, and hooks hosted in the Transversal Domain Repository (`%AG_DOMAIN_REPO_PATH%`).
+   - Local `.agents/` files NEVER duplicate, fork, or override transversal rules; they only bind and enforce the canonical SSOT gates in this workspace.
 1. **Primitive Cognitive Harness**:
    `Checar -> Refazer -> Recontextualizar -> Refazer -> Rechecar -> Aprovar`
    - Always verify requirements & dependencies before coding.
@@ -31,6 +34,34 @@ This project strictly operates under the **`[dev]` Transversal Domain Rules**:
 This repository is **100% PUBLIC on GitHub**.
 - **NEVER** expose local file paths, personal usernames, local drive letters, or internal environment PII anywhere in markdown files, source code, comments, or generated outputs.
 - All file references must use clean, relative paths (e.g. `./docs/architecture.md`) or generic environment placeholders (e.g. `%LOCALAPPDATA%`, `~/.antigravity`).
+
+---
+
+## 🎨 Mandatory Transversal Anti-Vibe Coding Process (6-Layer Sentinel & Gate Triggers)
+
+Every agent, subagent, and contributor operating in this repository MUST ALWAYS execute the canonical **SoftArena `[dev]` 6-Layer Transversal Anti-Vibe Sentinel System** (SSOT configured via `AG_DOMAIN_REPO_PATH` / `ag-universal-ai.domainRepositoryPath`):
+
+### Canonical Transversal References
+- **Policy SSOT**: `policies/dev/blueprint_uiux_anti_vibe_coding.md`
+- **Skill SSOT**: `skills/dev/anti_vibe_design_system.md`
+- **ESLint Preset SSOT**: `templates/dev/eslint-anti-vibe.config.json`
+- **Canonical Auditor**: `scripts/audit_anti_vibe_coding.py --path . --include-ts --strict`
+- **Canonical Hook Installer**: `scripts/install_anti_vibe_hook.py --repo <repo>`
+
+### 6-Layer Sentinel Architecture & Active Triggers in This Repo
+| Layer | Mechanism | Active Trigger & Implementation |
+| :--- | :--- | :--- |
+| **Camada 1 — IDE / On-Edit** | ESLint Anti-Vibe rules (`eslint-anti-vibe.config.json`) | Active in `./eslint.config.mjs` (`npm run lint`) — blocks emojis, AI magic icons/jargon, `backdrop-filter: blur`, `background-clip: text`, and violet/indigo LLM hexes inside literals & template strings. |
+| **Camada 2 — Git Hook** | Canonical Pre-Commit Sentinel | Installed via `install_anti_vibe_hook.py` in `.git/hooks/pre-commit` — executes Barreira 11 secret/canary guard + `audit_anti_vibe_coding.py --strict` before any commit. |
+| **Camada 3 — Static Scan** | Canonical Static Auditor + Privacy Gate | `npm run lint:vibe` (`./scripts/check-vibe.mjs`) — runs privacy/CSP checks and invokes `audit_anti_vibe_coding.py --path . --include-ts --strict` via `AG_DOMAIN_REPO_PATH` / `AG_VIBE_LINTER`. |
+| **Camada 4 — Runtime Contract** | Automated UI/Webview Theme & CSP Suite | `./test/anti-vibe-contract.test.ts` (run on every `npm test`) — programmatically validates neutral `rgba(0,0,0,x)` shadows, opaque cards, zero emojis, and strict CSP across `src/ui/*.ts`. |
+| **Camada 5 — Gov Gate** | Pre-Flight / Post-Edit & DEE-CCP Discipline | Mandatory manual + automated check before closing **any** turn touching UI/Webview/CSS/HTML (`0` violations). |
+| **Camada 6 — Release Gate** | Build & VSIX Pre-Package Gatekeeper | `prepackage` & `vscode:prepublish` hooks in `package.json` automatically run `npm run lint && npm run lint:vibe` before `npm run build` and `vsce package`. |
+
+### 3-Level Enforcement Gates (`Floor` / `Reflex` / `Finish`)
+- **Floor Gates (Blocking)**: Zero Unicode emojis, zero colored `box-shadow` glow, zero `backdrop-filter: blur` outside modal overlays, zero `'unsafe-eval'` in CSP.
+- **Reflex Gates (AI Cliché Interception)**: Zero `Sparkles`/`Wand2`/AI magic jargon, zero `background-clip: text`, zero multi-color brand gradients, zero cliché `#6366f1`/`#8b5cf6`/`#a855f7` primary palettes.
+- **Finish Gates (B2B Polish)**: Opaque surfaces (`--card-bg`, `#18202c`), inline vector SVGs (`viewBox="0 0 24 24"`), explicit CSS transitions, and concise non-redundant copy.
 
 ---
 
@@ -73,16 +104,17 @@ Whenever any feature, code adapter, route, backend model, or documentation file 
 
 ### 4. Ciclo Obrigatório de Release & Atualização de Extensão (VSIX)
 Sempre que uma alteração ou correção em componentes da extensão ou Webview for efetuada:
-1. Incrementar a versão no `package.json` (ex: `0.4.6` ➔ `0.4.7`).
+1. Incrementar a versão no `package.json` (ex: `0.13.2` -> `0.14.0`).
 2. Atualizar badges de versão e rodapé de timestamp no `README.md` (`Continuous Automatic README Synchronization`).
-3. Executar o build completo (`npm run build`).
-4. Empacotar o novo VSIX (`npx @vscode/vsce package --no-dependencies --allow-star-activation`).
-5. Reinstalar a extensão com override (`code --install-extension ag-universal-ai-<versao>.vsix --force`).
-6. Instruir o recarregamento da janela (`Ctrl+Shift+P` ➔ `Developer: Reload Window`).
+3. Executar a esteira de qualidade completa (`npx tsc --noEmit && npm run lint && npm test && npm run lint:vibe`) com 0 erros e 0 violações Anti-Vibe.
+4. Executar o build completo (`npm run build`).
+5. Empacotar o novo VSIX (`npx @vscode/vsce package --no-dependencies --allow-star-activation`).
+6. Reinstalar a extensão com override (`code --install-extension ag-universal-ai-<versao>.vsix --force`).
+7. Instruir o recarregamento da janela (`Ctrl+Shift+P` -> `Developer: Reload Window`).
 
 ### 5. Protocolo de Aprovação e Commit no Repositório Transversal (DEE-CCP)
 - Sempre que houver edição ou promoção de KIs/skills no repositório transversal (`E:\00Dev\agent skills e mais prod`), deve-se executar imediatamente `python scripts/generate_approval_token.py` (ou `python scripts/promote_knowledge.py --manual`) para gerar o token de aprovação (`.git/dee_session_token`), garantindo que o hook de pré-commit do Git aprove a operação sem bloqueios.
 
 ---
 
-**Versão:** 0.6.6 | **Última Revisão:** 2026-08-31 09:55:00
+**Versão:** 0.14.0 | **Última Revisão:** 2026-11-27 17:45:00
