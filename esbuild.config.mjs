@@ -1,6 +1,7 @@
 import * as esbuild from 'esbuild';
 
 const isWatch = process.argv.includes('--watch');
+const isProd = process.argv.includes('--production') || process.argv.includes('--minify');
 
 /** @type {import('esbuild').BuildOptions} */
 const buildOptions = {
@@ -11,8 +12,8 @@ const buildOptions = {
   format: 'cjs',
   platform: 'node',
   target: 'node22',
-  sourcemap: true,
-  minify: false,
+  sourcemap: !isProd,
+  minify: isProd,
   treeShaking: true,
   logLevel: 'info',
 };
@@ -23,5 +24,5 @@ if (isWatch) {
   console.log('[esbuild] Watching for changes...');
 } else {
   await esbuild.build(buildOptions);
-  console.log('[esbuild] Build complete.');
+  console.log(`[esbuild] Build complete (${isProd ? 'production minified' : 'development'}).`);
 }

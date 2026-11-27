@@ -1,4 +1,5 @@
 .vscode/
+.github/
 .git/
 .gitignore
 .agents/
@@ -8,13 +9,18 @@
 implementation_plan.md
 task.md
 walkthrough.md
+PROJECT_ANALYSIS.md
+contexto.md
 src/
 test/
 docs/
+scripts/
 node_modules/
 *.ts
-!dist/**
+!dist/extension.js
+dist/test-bundle.cjs
+**/*.map
 tsconfig.json
 esbuild.config.mjs
+eslint.config.mjs
 .eslintrc*
-**/*.map

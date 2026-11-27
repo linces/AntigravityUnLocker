@@ -6,7 +6,7 @@
  */
 
 import * as vscode from 'vscode';
-import type { ChatSession } from '../providers/types';
+import type { ChatSession, MessageTelemetry } from '../providers/types';
 
 const STORAGE_KEY = 'ag-universal-ai.chatSessions';
 const ACTIVE_SESSION_KEY = 'ag-universal-ai.activeSessionId';
@@ -77,6 +77,7 @@ export class SessionManager implements vscode.Disposable {
         timestamp: typeof m.timestamp === 'number' ? m.timestamp : Date.now(),
         providerId: typeof m.providerId === 'string' ? m.providerId : undefined,
         model: typeof m.model === 'string' ? m.model : undefined,
+        telemetry: m.telemetry && typeof m.telemetry === 'object' ? m.telemetry : undefined,
       };
     });
 
@@ -161,7 +162,8 @@ export class SessionManager implements vscode.Disposable {
     role: 'user' | 'assistant' | 'system',
     content: string | any,
     providerId?: string,
-    model?: string
+    model?: string,
+    telemetry?: MessageTelemetry
   ): Promise<ChatSession> {
     const session = this.getActiveSession();
     let contentStr: string;
@@ -183,6 +185,7 @@ export class SessionManager implements vscode.Disposable {
       timestamp: Date.now(),
       providerId,
       model,
+      ...(telemetry ? { telemetry } : {}),
     });
     session.updatedAt = Date.now();
     if (providerId) {session.providerId = providerId;}

@@ -43,7 +43,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // ─── 1. Output Channel ──────────────────────────────────────────────────
   outputChannel = vscode.window.createOutputChannel('AG Universal AI');
   context.subscriptions.push(outputChannel);
-  log('Activating AG Universal AI extension (Phase 3 Full Capabilities)...');
+  log('Activating AG Universal AI extension (v1.0.0)...');
 
   // ─── 2. Provider Manager ────────────────────────────────────────────────
   const providerManager = new ProviderManager(context, outputChannel);
@@ -163,13 +163,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   log('Primary Sidebar Webview registered (Kimi/Cursor/Cline style)');
 
-  // ─── 9b. Tree View Sidebar (Providers & Telemetry) ────────────────────
-  const treeDataProvider = new AGTreeDataProvider(providerManager);
+  // ─── 9b. Tree View Sidebar (Providers, MCP, Custom Tools & Telemetry) ───
+  const treeDataProvider = new AGTreeDataProvider(providerManager, mcpClient, customToolForge);
   context.subscriptions.push(
     treeDataProvider,
     vscode.window.registerTreeDataProvider('ag-universal-ai.treeView', treeDataProvider)
   );
-  log('Tree View Sidebar registered (Providers & Telemetry)');
+  log('Tree View Sidebar registered (Providers, MCP, Custom Tools & Telemetry)');
 
   // ─── 10. Status Bar ─────────────────────────────────────────────────────
   const statusBar = new AGStatusBar(providerManager);
@@ -275,6 +275,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Reload External MCP Servers Command
     vscode.commands.registerCommand('ag-universal-ai.reloadMcpServers', async () => {
       await mcpClient.reloadServers();
+      treeDataProvider.refresh();
       const statuses = mcpClient.getServerStatuses();
       const connected = statuses.filter((s) => s.status === 'connected').length;
       vscode.window.showInformationMessage(
@@ -397,6 +398,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand('ag-universal-ai.reloadCustomTools', async () => {
       const loaded = await customToolForge.reloadTools();
       sidebarWebviewProvider.postStateUpdate();
+      treeDataProvider.refresh();
       vscode.window.showInformationMessage(
         `AG AI: Loaded ${loaded.length} custom workspace tool(s) from .ag/tools/*.tool.json.`
       );

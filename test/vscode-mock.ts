@@ -526,6 +526,27 @@ export const window = {
   showWarningMessage: () => Promise.resolve('Allow'),
 };
 
+export const env = {
+  clipboard: {
+    writeText: async (_text: string) => {},
+    readText: async () => '',
+  },
+};
+
+export const lm: {
+  registerLanguageModelChatProvider?: (vendor: string, provider: any) => { dispose: () => void };
+} = {};
+
+export function setMockLmRegister(
+  fn: ((vendor: string, provider: any) => { dispose: () => void }) | undefined
+): void {
+  if (fn) {
+    lm.registerLanguageModelChatProvider = fn;
+  } else {
+    delete lm.registerLanguageModelChatProvider;
+  }
+}
+
 export const Uri = {
   file: (filePath: string) => makeUri(filePath),
   parse: (uri: string) => makeUri(uri.replace('file://', '')),

@@ -4,6 +4,9 @@ import path from 'path';
 
 const UI_FILES = [
   'src/ui/sidebar-webview.ts',
+  'src/ui/sidebar-styles.ts',
+  'src/ui/sidebar-template.ts',
+  'src/ui/sidebar-script.ts',
   'src/ui/webview-dashboard.ts',
 ];
 

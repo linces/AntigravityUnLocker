@@ -389,7 +389,7 @@ describe('v0.17.1 Bugfix Regression Suite (AUD-01..10)', () => {
   });
 
   it('AUD-04 & AUD-02 UI contract: sidebar avoids 15s stream reset heuristic and checks preserveStream on done', () => {
-    const src = fs.readFileSync(path.join(process.cwd(), 'src', 'ui', 'sidebar-webview.ts'), 'utf-8');
+    const src = fs.readFileSync(path.join(process.cwd(), 'src', 'ui', 'sidebar-script.ts'), 'utf-8');
     assert.strictEqual(src.includes('lastStreamStartTime > 15000'), false);
     assert.ok(src.includes('m.preserveStream && currentStreamText'));
   });

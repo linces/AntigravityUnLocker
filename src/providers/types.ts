@@ -248,6 +248,16 @@ export type ProviderChangeEvent = {
 
 // ─── Session Management ─────────────────────────────────────────────────────
 
+export interface MessageTelemetry {
+  providerId?: string;
+  model?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  latencyMs?: number;
+  estimatedCostUsd?: number;
+}
+
 export interface ChatSessionMessage {
   id?: string;
   role: 'user' | 'assistant' | 'system';
@@ -255,6 +265,7 @@ export interface ChatSessionMessage {
   timestamp?: number;
   providerId?: string;
   model?: string;
+  telemetry?: MessageTelemetry;
 }
 
 export interface ChatSession {

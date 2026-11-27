@@ -5,6 +5,18 @@ Todas as alterações relevantes da extensão **AG Universal AI** são documenta
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-11-27
+
+### Adicionado
+- **Modularização da Barra Lateral Webview** (`src/ui/sidebar-styles.ts`, `src/ui/sidebar-template.ts`, `src/ui/sidebar-script.ts`, `src/ui/sidebar-webview.ts`): extração completa de CSS, HTML CSP estrito e script cliente em módulos dedicados, reduzindo o controlador de 2.284 para 1.159 linhas.
+- **Throttle `requestAnimationFrame` & Telemetria Inline** (`src/providers/types.ts`, `src/chat/session-manager.ts`, `src/ui/sidebar-script.ts`, `src/ui/sidebar-webview.ts`): renderização progressiva de Markdown agendada via `requestAnimationFrame` (`scheduleStreamRender` / `flushStreamRender`) e rodapé discreto persistido por resposta (`MessageTelemetry`: modelo, tokens, latência, custo estimado e botão de cópia rápida Markdown via clipboard).
+- **TreeView Enriquecida** (`src/ui/tree-view.ts`, `src/extension.ts`): exibição em tempo real de saúde/quarentena dos provedores, status dos servidores MCP conectados, Custom Tools forjadas (`.ag/tools/`) e resumo de requisições/tokens.
+- **Registro Condicional `vscode.lm` (`AUD-05`)** (`src/lm/chat-provider.ts`): integração com `vscode.lm.registerLanguageModelChatProvider` para expor modelos no seletor nativo quando suportado pelo host, mantendo fallback transparente para `@ag`.
+- **Empacotamento Enxuto & CI/CD no GitHub Actions (`AUD-06`)** (`.vscodeignore`, `esbuild.config.mjs`, `package.json`, `.github/workflows/ci.yml`): inclusão do modo minificado de produção (`build:prod`, `dist/extension.js` em 336,3 KB), exclusão de bundles de teste, sourcemaps e arquivos internos no `.vscodeignore` (`.vsix` final com 9 arquivos, 680,52 KB) e pipeline automatizado em `.github/workflows/ci.yml`.
+
+### Validado
+- `137 passing` testes unitários (`npm test`, incluindo [test/enterprise-v100.test.ts](test/enterprise-v100.test.ts) e cobertura dos 5 módulos UI em [test/anti-vibe-contract.test.ts](test/anti-vibe-contract.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+
 ## [0.17.1] - 2026-11-27
 
 ### Corrigido

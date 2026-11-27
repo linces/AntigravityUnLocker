@@ -13,6 +13,7 @@ import type { ChatMessage, ToolDefinition } from '../providers/types';
 export class AGLanguageModelChatProvider implements vscode.Disposable {
   private disposables: vscode.Disposable[] = [];
   private outputChannel: vscode.OutputChannel;
+  private nativeLmRegistered = false;
 
   constructor(
     private readonly providerManager: ProviderManager,
@@ -21,15 +22,118 @@ export class AGLanguageModelChatProvider implements vscode.Disposable {
     this.outputChannel = outputChannel;
   }
 
+  public isNativeLmRegistered(): boolean {
+    return this.nativeLmRegistered;
+  }
+
   /**
    * Register this provider with VS Code.
+   * Integrates with vscode.lm.registerLanguageModelChatProvider when available in the host API.
    */
   public register(): void {
-    // The LanguageModelChatProvider registration is done via package.json
-    // contribution point + runtime registration.
-    // We handle the actual model resolution through chat participants and
-    // direct API calls for now.
-    this.log('Language Model Chat Provider registered');
+    const lmApi = (vscode as any).lm;
+    if (lmApi && typeof lmApi.registerLanguageModelChatProvider === 'function') {
+      try {
+        const reg = lmApi.registerLanguageModelChatProvider('ag-universal-ai', {
+          provideLanguageModelChatInformation: async () => {
+            const active = this.providerManager.getActiveProvider();
+            if (!active) {
+              return [];
+            }
+
+            const cached =
+              typeof this.providerManager.getCachedModels === 'function'
+                ? this.providerManager.getCachedModels(active.id)
+                : [];
+
+            const modelMap = new Map<
+              string,
+              { id: string; name: string; maxInput: number; maxOutput: number; vision: boolean }
+            >();
+            modelMap.set(active.config.model, {
+              id: active.config.model,
+              name: `${active.name}: ${active.config.model}`,
+              maxInput: 128000,
+              maxOutput: 8192,
+              vision: false,
+            });
+            for (const m of cached) {
+              if (!modelMap.has(m.id)) {
+                modelMap.set(m.id, {
+                  id: m.id,
+                  name: `${active.name}: ${m.name || m.id}`,
+                  maxInput: m.maxInputTokens || 128000,
+                  maxOutput: m.maxOutputTokens || 4096,
+                  vision: Boolean(m.supportsVision),
+                });
+              }
+            }
+
+            return Array.from(modelMap.values()).map((entry) => ({
+              id: entry.id,
+              name: entry.name,
+              family: active.id,
+              version: '1.0.0',
+              maxInputTokens: entry.maxInput,
+              maxOutputTokens: entry.maxOutput,
+              capabilities: {
+                toolCalling: true,
+                imageInput: entry.vision,
+              },
+            }));
+          },
+          provideLanguageModelChatResponse: async (
+            model: { id?: string },
+            messages: vscode.LanguageModelChatMessage[],
+            _options: unknown,
+            progress: { report: (part: unknown) => void },
+            token: vscode.CancellationToken
+          ) => {
+            const abortController = new AbortController();
+            const cancelSub =
+              token && typeof token.onCancellationRequested === 'function'
+                ? token.onCancellationRequested(() => abortController.abort())
+                : { dispose: () => {} };
+
+            try {
+              const stream = await this.sendChatRequest(messages, {
+                model: model?.id,
+                signal: abortController.signal,
+              });
+              const TextPartCtor = (vscode as any).LanguageModelTextPart;
+              for await (const chunk of stream) {
+                if (token?.isCancellationRequested) {
+                  break;
+                }
+                progress.report(TextPartCtor ? new TextPartCtor(chunk) : { value: chunk });
+              }
+            } finally {
+              cancelSub.dispose();
+            }
+          },
+          provideTokenCount: async (_model: unknown, text: string | vscode.LanguageModelChatMessage) => {
+            const raw =
+              typeof text === 'string'
+                ? text
+                : JSON.stringify(text || '');
+            return Math.ceil(raw.length / 4);
+          },
+        });
+
+        if (reg && typeof reg.dispose === 'function') {
+          this.disposables.push(reg);
+        }
+        this.nativeLmRegistered = true;
+        this.log('Language Model Chat Provider registered with vscode.lm API');
+        return;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.log(`vscode.lm registration skipped (${msg}); running in participant fallback mode`);
+        return;
+      }
+    }
+
+    this.log('Language Model Chat Provider active in participant fallback mode (vscode.lm.registerLanguageModelChatProvider unavailable)');
   }
 
   /**

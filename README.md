@@ -5,8 +5,8 @@
   <img src="https://img.shields.io/badge/Plataforma-VS%20Code%20%7C%20Antigravity%20IDE-0284c7?style=for-the-badge&logo=visualstudiocode" alt="Plataforma" />
   <img src="https://img.shields.io/badge/Provedores-14%20%2B%20Custom-2563eb?style=for-the-badge&logo=openai" alt="Provedores" />
   <img src="https://img.shields.io/badge/Ferramentas-38%20Nativas-0f766e?style=for-the-badge" alt="Ferramentas" />
-  <img src="https://img.shields.io/badge/Testes-132%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
-  <img src="https://img.shields.io/badge/Versao-0.17.1-1d4ed8?style=for-the-badge" alt="Versão" />
+  <img src="https://img.shields.io/badge/Testes-137%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
+  <img src="https://img.shields.io/badge/Versao-1.0.0-1d4ed8?style=for-the-badge" alt="Versão" />
   <img src="https://img.shields.io/badge/Licenca-MIT-334155?style=for-the-badge&logo=opensourceinitiative" alt="Licença" />
 </p>
 
@@ -186,9 +186,10 @@ O próprio agente (ou o desenvolvedor) pode criar novas ferramentas reutilizáve
 | **Automação Web** | `@modelcontextprotocol/server-playwright` | `stdio` | Navegação headless, capturas e verificação E2E |
 | **Requisições HTTP** | `@modelcontextprotocol/server-fetch` | `stdio` | Consumo de documentações web e APIs REST |
 
-### Chat Multi-Provedor, UX Reasoner & Conformidade Anti-Vibe (6 Camadas)
-- Sessões persistentes em `workspaceState`, navegação de histórico no `<textarea>` com `ArrowUp`/`ArrowDown`, anexos múltiplos, colagem de imagens do clipboard (`Ctrl+V`), blocos colapsáveis `<details class="think-box">` para `reasoning_content` e barra de CSP estrita sem `unsafe-eval`.
-- **Esteira Sentinela Anti-Vibe (6 Camadas)**: ESLint (`npm run lint`), pre-commit hook oficial (`install_anti_vibe_hook.py` + Barreira 11), scanner estático (`npm run lint:vibe`), testes de contrato de Webview/CSP (`npm test`), gate de governança em `.agents/AGENTS.md` e `prepackage`/`vscode:prepublish` no empacotamento.
+### Chat Multi-Provedor, Telemetria Inline, TreeView & Conformidade Anti-Vibe (6 Camadas)
+- Sessões persistentes em `workspaceState`, arquitetura modular da Sidebar (`sidebar-webview.ts`, `sidebar-styles.ts`, `sidebar-template.ts`, `sidebar-script.ts`), renderização de Markdown throttled via `requestAnimationFrame`, rodapé inline por resposta (modelo, tokens, latência, custo estimado e cópia rápida em Markdown), blocos colapsáveis `<details class="think-box">`, anexos múltiplos e imagens (`Ctrl+V`).
+- **TreeView & API Nativa `vscode.lm`**: painel na Activity Bar com saúde dos provedores, servidores MCP conectados e Custom Tools forjadas, além de registro condicional em `vscode.lm.registerLanguageModelChatProvider` e pipeline CI/CD no GitHub Actions (`.github/workflows/ci.yml`).
+- **Esteira Sentinela Anti-Vibe (6 Camadas)**: ESLint (`npm run lint`), pre-commit hook oficial (`install_anti_vibe_hook.py` + Barreira 11), scanner estático (`npm run lint:vibe`), testes de contrato de Webview/CSP (`npm test`), gate de governança em `.agents/AGENTS.md` e `prepackage`/`vscode:prepublish` com build minificado (`npm run build:prod`).
 
 ---
 
@@ -205,7 +206,7 @@ npm run build && npm run package
 Para instalar a extensão `.vsix` gerada no VS Code (Windows PowerShell, evitando colisão com `code.py` no `PATH`):
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-0.17.1.vsix --force
+& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-1.0.0.vsix --force
 ```
 
 Depois execute `Ctrl+Shift+P` -> **`Developer: Reload Window`**.
@@ -266,4 +267,4 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [./LICENSE](./LICENSE) p
 
 ---
 
-**Versão:** 0.17.1 | **Última Revisão:** 2026-11-27 18:48:00
+**Versão:** 1.0.0 | **Última Revisão:** 2026-11-27 18:56:00

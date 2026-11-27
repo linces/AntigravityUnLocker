@@ -16,14 +16,14 @@ A auditoria inicial do Conselho foi realizada na versão `0.6.6` (quando havia 2
 
 ### Scorecard Dimensional Consolidado
 
-| Dimensão Auditada | Nota Inicial (`v0.6.6`) | Status Atual (`v0.17.1`) | Situação Consolidada |
+| Dimensão Auditada | Nota Inicial (`v0.6.6`) | Status Atual (`v1.0.0`) | Situação Consolidada |
 | :--- | :---: | :--- | :--- |
-| **1. Arquitetura & Design de Sistemas** | 8.8 | **CONCLUIDO (v0.17.1)** | Single Core limpo, `workspace-path.ts` unificado, `ToolRiskLevel` universal e `MCPServer` sincronizado; modularização da Webview (`2.263` linhas) aguarda `v1.0.0`. |
-| **2. Segurança, Zero Trust & Contenção** | 8.4 | **CONCLUIDO (v0.17.1)** | Confinamento em `FileTools`, `EditTools`, `WorkspaceTools`, `TerminalTools`, `CheckpointManager`, `CustomToolForge` e cleanup `taskkill /T /F` no `MCPServerProcess`. |
-| **3. Performance & Engenharia de Streams** | 8.7 | **CONCLUIDO + POLISH (v1.0)** | Streaming híbrido, `<think>` isolado, `ContextBudgeter`, `chatStreamWithResilience` e `isStreaming` explícito (`AUD-04`); falta `rAF` throttle na `v1.0.0`. |
-| **4. Orquestração Agêntica & Protocolo MCP** | 8.6 | **CONCLUIDO (v0.17.1)** | Agent Engine v2, parser JSON/XML, 5 personas, sub-agentes paralelos, LSP, Git, checkpoint raiz único no `PlanExecutor` (`AUD-02`) e `riskLevel`/multi-root no MCP (`AUD-07`). |
-| **5. Frontend Webview & UX/DX** | 9.0 | **CONCLUIDO + POLISH (v1.0)** | Singleton IPC, `Ask \| Plan \| Agent`, cards HITL, diff real de checkpoint (`AUD-01`) e stream preservado (`AUD-02`); falta telemetria inline/modularização na `v1.0.0`. |
-| **6. Qualidade, Testabilidade & DevOps** | 7.9 | **EM EVOLUCAO (CI em v1.0)** | `eslint.config.mjs`, **`132` testes passando em ~2s**, Anti-Vibe 6 Camadas e `prepackage`/`vscode:prepublish`; faltam `.vscodeignore` enxuto (`AUD-06`) e GitHub Actions CI. |
+| **1. Arquitetura & Design de Sistemas** | 8.8 | **CONCLUIDO (v1.0.0)** | Single Core limpo, `workspace-path.ts` unificado, `ToolRiskLevel` universal, `MCPServer` sincronizado e Sidebar modularizada (`sidebar-styles`/`template`/`script`/`webview`). |
+| **2. Segurança, Zero Trust & Contenção** | 8.4 | **CONCLUIDO (v1.0.0)** | Confinamento em `FileTools`, `EditTools`, `WorkspaceTools`, `TerminalTools`, `CheckpointManager`, `CustomToolForge` e cleanup `taskkill /T /F` no `MCPServerProcess`. |
+| **3. Performance & Engenharia de Streams** | 8.7 | **CONCLUIDO (v1.0.0)** | Streaming híbrido, `<think>` isolado, `ContextBudgeter`, `chatStreamWithResilience`, flag `isStreaming` explícita (`AUD-04`) e throttle `requestAnimationFrame`. |
+| **4. Orquestração Agêntica & Protocolo MCP** | 8.6 | **CONCLUIDO (v1.0.0)** | Agent Engine v2, parser JSON/XML, 5 personas, sub-agentes paralelos, LSP, Git, checkpoint raiz único no `PlanExecutor` (`AUD-02`), MCP (`AUD-07`) e registro `vscode.lm` (`AUD-05`). |
+| **5. Frontend Webview & UX/DX** | 9.0 | **CONCLUIDO (v1.0.0)** | Singleton IPC, `Ask \| Plan \| Agent`, cards HITL, diff real de checkpoint (`AUD-01`), stream preservado (`AUD-02`), telemetria inline, cópia Markdown e TreeView enriquecida. |
+| **6. Qualidade, Testabilidade & DevOps** | 7.9 | **CONCLUIDO (v1.0.0)** | `eslint.config.mjs`, **`137` testes passando em ~2s**, Anti-Vibe 6 Camadas, `.vscodeignore` enxuto + `build:prod` (`AUD-06`) e `.github/workflows/ci.yml`. |
 | **7. Visão de Produto & Ecossistema** | 9.2 | **CONSOLIDADO** | Soberania local offline (Ollama/LM Studio) + modelos de fronteira em nuvem + extensibilidade nativa no workspace. |
 
 ---
@@ -90,8 +90,9 @@ flowchart LR
   - **`v0.16.0`**: `CustomToolForge` (`.ag/tools/*.tool.json` com runtimes `shell`/`http`/`node-script` e hot-reload), meta-tools (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`), política universal `ToolRiskLevel` e `AgentMode`, `MCPServer` sincronizado com o `ToolRegistry` e seletor `Ask | Plan | Agent` com badges de risco na Barra Lateral (117 testes).
   - **`v0.17.0`**: **Agent Engine v2** — `OpenAIAdapter.chatStream` + `ProviderManager.chatStreamWithResilience`, botão **`Stop`** com cancelamento real sem quarentena falsa, `ContextBudgeter` (truncamento 70/30 + auto-compactação preservando pares `tool_calls`/`tool`), parser JSON/XML balanceado (`tool-call-parser.ts`), loteamento paralelo de ferramentas nível `read` e integração ativa do `PlanExecutor` (125 testes).
   - **`v0.17.1`**: **Hardening & Bugfixes Cirúrgicos (`AUD-01`..`04`, `07`..`10`)** — `showCheckpointDiff` real em `AGDiffProvider`, checkpoint raiz único no `PlanExecutor` + preservação do log streaming (`preserveStream`), guarda de `AbortError` e `chatWithResilience` em `AGInlineCompletionProvider`, estado `isStreaming` explícito na Sidebar, cleanup Windows + multi-root + `riskLevel` no `MCPClientManager`, filtro Ollama (`isChatGenerativeModel`/`looksLikeReasoningModel`), `@ag` com `role: 'system'` + `/tools` e alinhamento de `repository.url` (132 testes).
+  - **`v1.0.0`**: **Enterprise Polish, Modularização & Marketplace** — Sidebar modular (`sidebar-styles.ts`, `sidebar-template.ts`, `sidebar-script.ts`, `sidebar-webview.ts`), throttle `requestAnimationFrame`, telemetria inline persistida (`MessageTelemetry`) + botão `Copy`, `AGTreeDataProvider` enriquecida (saúde/MCP/Custom Tools/métricas), registro condicional `vscode.lm` (`AUD-05`), `build:prod` minificado + `.vscodeignore` enxuto (`680,52 KB`) (`AUD-06`) e `.github/workflows/ci.yml` (137 testes).
 
-### Próximas Fases do Roadmap
+### Fases Concluídas & Próxima Fronteira
 
 #### Fase A — `v0.17.1`: Hardening & Bugfixes Cirúrgicos `[CONCLUIDO]`
 - [x] **AUD-01**: Corrigir `inspectCheckpointDiff` para exibir diff com `originalContent` + suporte multi-root em `AGDiffProvider` (`resolveWorkspacePath`).
@@ -101,13 +102,13 @@ flowchart LR
 - [x] **AUD-07 / AUD-08 / AUD-09 / AUD-10**: Portar `taskkill /T /F` e multi-root para `MCPClientManager`; filtrar embeddings/reasoners no `OllamaAdapter`; corrigir `AGChatParticipant` (`@ag`); alinhar `repository.url` no `package.json`.
 - [x] **Testes de Regressão**: Cobrir todos os cenários `AUD-01`..`AUD-10` com testes unitários dedicados (`test/bugfix-v0171.test.ts` — `132 passing`).
 
-#### Fase B — `v1.0.0`: Enterprise Polish & Marketplace
-- [ ] **Modularização da Sidebar Webview**: Desmembrar `./src/ui/sidebar-webview.ts` (2.263 linhas) em módulos especializados (`sidebar-controller.ts`, `sidebar-styles.ts`, `sidebar-template.ts`, `sidebar-script.ts`).
-- [ ] **Performance de Streaming**: Throttle com `requestAnimationFrame` para renderização progressiva de Markdown (`md(currentStreamText)`).
-- [ ] **Telemetria Inline no Chat**: Rodapé discreto por mensagem na Barra Lateral exibindo modelo, tokens, latência, custo estimado e botão de cópia Markdown.
-- [ ] **TreeView Enriquecida**: Exibir saúde/quarentena dos provedores, servidores MCP conectados e Custom Tools forjadas (`.ag/tools/`) em `./src/ui/tree-view.ts`.
-- [ ] **Registro `vscode.lm` (`AUD-05`)**: Implementar registro condicional real de `AGLanguageModelChatProvider` via `vscode.lm.registerLanguageModelChatProvider`.
-- [ ] **Empacotamento & CI/CD (`AUD-06`)**: Enxugar `./.vscodeignore` (remover `dist/test-bundle.cjs`, configs de lint/build e docs internos), minificar build de release em `./esbuild.config.mjs` e criar pipeline CI/CD em `.github/workflows/ci.yml` executando `tsc`, `eslint`, `npm test`, `npm run lint:vibe` e empacotamento `.vsix`.
+#### Fase B — `v1.0.0`: Enterprise Polish, Modularização & Marketplace `[CONCLUIDO]`
+- [x] **Modularização da Sidebar Webview**: Desmembrar `./src/ui/sidebar-webview.ts` (de 2.284 para 1.159 linhas) em `./src/ui/sidebar-styles.ts`, `./src/ui/sidebar-template.ts`, `./src/ui/sidebar-script.ts` e `./src/ui/sidebar-webview.ts`.
+- [x] **Performance de Streaming**: Throttle com `requestAnimationFrame` (`scheduleStreamRender` / `flushStreamRender`) para renderização progressiva de Markdown.
+- [x] **Telemetria Inline no Chat**: Rodapé discreto por mensagem (`MessageTelemetry`) com modelo, tokens, latência, custo estimado e botão `Copy` em Markdown.
+- [x] **TreeView Enriquecida**: Saúde/quarentena dos provedores, servidores MCP conectados, Custom Tools forjadas (`.ag/tools/`) e métricas em `./src/ui/tree-view.ts`.
+- [x] **Registro `vscode.lm` (`AUD-05`)**: Registro condicional real de `AGLanguageModelChatProvider` via `vscode.lm.registerLanguageModelChatProvider`.
+- [x] **Empacotamento & CI/CD (`AUD-06`)**: `.vscodeignore` enxuto (9 arquivos, `680,52 KB`), `build:prod` minificado (`336,3 KB`) e `.github/workflows/ci.yml` (`137 passing` testes com `test/enterprise-v100.test.ts`).
 
 #### Fase C — `v1.1.0+`: Próxima Fronteira (Paridade Cursor / Windsurf / Antigravity)
 - [ ] **`@mentions` com Autocomplete na Sidebar**: `@file`, `@symbol`, `@git` (diff/log atual), `@problems` (diagnósticos LSP ativos) e `@folder`.
@@ -117,4 +118,4 @@ flowchart LR
 
 ---
 
-**Versão:** 0.17.1 | **Última Revisão:** 2026-11-27 18:48:00
+**Versão:** 1.0.0 | **Última Revisão:** 2026-11-27 18:56:00

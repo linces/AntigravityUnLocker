@@ -2,7 +2,7 @@
    "name": "ag-universal-ai",
    "displayName": "AG Universal AI",
    "description": "Universal multi-provider AI assistant for VS Code & Antigravity IDE — Code completion, chat, agent workflows, MCP, and tool calling powered by any OpenAI-compatible backend.",
-   "version": "0.17.1",
+   "version": "1.0.0",
    "publisher": "linces",
    "icon": "resources/icons/ag-icon.png",
    "license": "MIT",
@@ -483,9 +483,10 @@
       }
    },
    "scripts": {
-      "vscode:prepublish": "npm run lint && npm run lint:vibe && npm run build",
+      "vscode:prepublish": "npm run lint && npm run lint:vibe && npm run build:prod",
       "prepackage": "npm run lint && npm run lint:vibe",
       "build": "node esbuild.config.mjs",
+      "build:prod": "node esbuild.config.mjs --production",
       "watch": "node esbuild.config.mjs --watch",
       "lint": "eslint src",
       "lint:vibe": "node ./scripts/check-vibe.mjs",
