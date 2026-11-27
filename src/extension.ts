@@ -118,7 +118,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const agentEngine = new AgentEngine(providerManager, toolRegistry, outputChannel, checkpointManager);
   const agentPlanner = new AgentPlanner(providerManager);
-  const _planExecutor = new PlanExecutor(toolRegistry);
+  const planExecutor = new PlanExecutor(toolRegistry);
   const subagentManager = new SubagentManager(providerManager, toolRegistry, outputChannel, checkpointManager);
   toolRegistry.setSubagentManager(subagentManager);
   context.subscriptions.push(agentEngine, subagentManager);
@@ -145,7 +145,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     outputChannel,
     domainRulesManager,
     checkpointManager,
-    customToolForge
+    customToolForge,
+    planExecutor
   );
   context.subscriptions.push(
     sidebarWebviewProvider,
@@ -255,15 +256,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           }
 
           progress.report({ message: 'Running plan steps...' });
-          const result = await agentEngine.run(
-            `Goal: ${goal}\nPlan Strategy: ${plan.rationale}\nSteps:\n${planSummary}`,
-            'You are AG Universal AI Agent. Execute the planned steps using your tools.',
+          const execSummary = await planExecutor.executePlan(
+            plan,
+            agentEngine,
+            'You are AG Universal AI Agent. Execute each planned step using your tools.',
             undefined,
             token
           );
 
           vscode.window.showInformationMessage(
-            `AG Agent finished: ${result.iterations} iterations, ${result.toolCalls.length} tools executed`
+            `AG Agent finished: ${execSummary.result.iterations} iterations, ${execSummary.result.toolCalls.length} tools executed`
           );
         }
       );

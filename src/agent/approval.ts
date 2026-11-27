@@ -64,4 +64,19 @@ export interface AgentRunOptions {
    * Maximum allowed recursion depth for subagent delegation.
    */
   maxDepth?: number;
+
+  /**
+   * Optional AbortSignal for real user Stop/Abort cancellation.
+   */
+  signal?: AbortSignal;
+
+  /**
+   * Enable streaming delta output during agent loop iterations (default: true).
+   */
+  streamTokens?: boolean;
+
+  /**
+   * Override maximum loop iterations for this run.
+   */
+  maxIterations?: number;
 }

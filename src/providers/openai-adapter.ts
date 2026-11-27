@@ -12,6 +12,9 @@ import type {
   ProviderCapabilities,
   ChatCompletionRequest,
   ChatCompletionResponse,
+  StreamChatCallbacks,
+  ToolCall,
+  UsageInfo,
   HealthStatus,
   ModelInfo,
 } from './types';
@@ -107,6 +110,9 @@ export class OpenAIAdapter implements ILLMProvider {
         return (await response.json()) as ChatCompletionResponse;
       } catch (err: unknown) {
         lastError = err instanceof Error ? err : new Error(String(err));
+        if (request.signal?.aborted) {
+          throw lastError;
+        }
         if (attempt < maxRetries && lastError.message.includes('fetch failed')) {
           continue;
         }
@@ -275,6 +281,238 @@ export class OpenAIAdapter implements ILLMProvider {
       clearTimeout(globalTimer);
       if (signal) {
         signal.removeEventListener('abort', abortHandler);
+      }
+      if (reader) {
+        try {
+          reader.releaseLock();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  /**
+   * Stream a completion while accumulating text deltas, reasoning deltas, and incremental tool_calls
+   * into a unified ChatCompletionResponse (ideal for AgentEngine v2 streaming loops).
+   */
+  public async chatStream(
+    request: ChatCompletionRequest,
+    callbacks?: StreamChatCallbacks,
+    signal?: AbortSignal
+  ): Promise<ChatCompletionResponse> {
+    const url = `${this.baseUrl}/chat/completions`;
+    const payload = this.buildPayload(request, true);
+    const effectiveSignal = signal || request.signal;
+
+    const controller = new AbortController();
+    let isFirstChunkTimeout = false;
+    const FIRST_CHUNK_TIMEOUT_MS = 25000;
+    let firstChunkTimer: NodeJS.Timeout | undefined = setTimeout(() => {
+      isFirstChunkTimeout = true;
+      controller.abort();
+    }, FIRST_CHUNK_TIMEOUT_MS);
+
+    const globalTimer = setTimeout(() => controller.abort(), Math.max(this.timeoutMs, 120000));
+    const abortHandler = () => controller.abort();
+
+    if (effectiveSignal) {
+      if (effectiveSignal.aborted) {
+        controller.abort();
+      } else {
+        effectiveSignal.addEventListener('abort', abortHandler);
+      }
+    }
+
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: this.buildHeaders(),
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      if (!response.ok || !response.body) {
+        let errorText = 'No response body';
+        try {
+          const rawText = await response.text();
+          errorText = rawText;
+          try {
+            const parsed = JSON.parse(rawText);
+            if (parsed?.error?.message) {
+              errorText = parsed.error.message;
+            }
+          } catch {
+            // Keep raw error text
+          }
+        } catch {
+          // Ignore body read error
+        }
+        throw new Error(`HTTP ${response.status}: ${errorText}`);
+      }
+
+      const body = response.body as any;
+      let asyncChunks: AsyncIterable<Uint8Array>;
+
+      if (typeof body.getReader === 'function') {
+        const r = body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+        reader = r;
+        asyncChunks = {
+          async *[Symbol.asyncIterator]() {
+            while (true) {
+              const { done, value } = await r.read();
+              if (done) { break; }
+              if (value) { yield value; }
+            }
+          },
+        };
+      } else if (Symbol.asyncIterator in body) {
+        asyncChunks = body as AsyncIterable<Uint8Array>;
+      } else {
+        throw new Error('Response body is not streamable in this environment.');
+      }
+
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let contentText = '';
+      let finishReason: string | null = 'stop';
+      let responseId = `stream_${Date.now()}`;
+      let responseModel = String(payload.model || this.model);
+      let created = Math.floor(Date.now() / 1000);
+      let usage: UsageInfo | undefined;
+      const toolCallsMap = new Map<number, ToolCall>();
+
+      const processLine = (line: string): void => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) {
+          return;
+        }
+        const dataStr = trimmed.slice(5).trim();
+        if (!dataStr || dataStr === '[DONE]') {
+          return;
+        }
+
+        try {
+          const parsed = JSON.parse(dataStr);
+          if (parsed.id) { responseId = parsed.id; }
+          if (parsed.model) { responseModel = parsed.model; }
+          if (typeof parsed.created === 'number') { created = parsed.created; }
+          if (parsed.usage) { usage = parsed.usage as UsageInfo; }
+
+          const choice = parsed.choices?.[0];
+          if (!choice) {
+            return;
+          }
+          if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
+            finishReason = choice.finish_reason;
+          }
+
+          const delta = choice.delta || {};
+          const reasoning = delta.reasoning_content || delta.reasoning;
+          if (typeof reasoning === 'string' && reasoning.length > 0) {
+            callbacks?.onReasoningDelta?.(reasoning);
+          }
+
+          const deltaContent =
+            typeof delta.content === 'string'
+              ? delta.content
+              : typeof choice.text === 'string'
+              ? choice.text
+              : undefined;
+
+          if (typeof deltaContent === 'string' && deltaContent.length > 0) {
+            contentText += deltaContent;
+            callbacks?.onTextDelta?.(deltaContent);
+          }
+
+          if (Array.isArray(delta.tool_calls)) {
+            for (const tcDelta of delta.tool_calls) {
+              const idx = typeof tcDelta.index === 'number' ? tcDelta.index : 0;
+              let existing = toolCallsMap.get(idx);
+              if (!existing) {
+                existing = {
+                  id: tcDelta.id || `call_stream_${Date.now()}_${idx}`,
+                  type: 'function',
+                  function: {
+                    name: '',
+                    arguments: '',
+                  },
+                };
+                toolCallsMap.set(idx, existing);
+              }
+              if (tcDelta.id) {
+                existing.id = tcDelta.id;
+              }
+              if (tcDelta.function?.name) {
+                existing.function.name += tcDelta.function.name;
+              }
+              if (tcDelta.function?.arguments) {
+                existing.function.arguments += tcDelta.function.arguments;
+              }
+            }
+          }
+        } catch {
+          // Skip malformed SSE delta chunks
+        }
+      };
+
+      for await (const chunk of asyncChunks) {
+        if (firstChunkTimer) {
+          clearTimeout(firstChunkTimer);
+          firstChunkTimer = undefined;
+        }
+
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          processLine(line);
+        }
+      }
+
+      if (buffer.trim()) {
+        processLine(buffer);
+      }
+
+      const toolCalls = Array.from(toolCallsMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([, call]) => call)
+        .filter((call) => call.function.name.length > 0);
+
+      return {
+        id: responseId,
+        object: 'chat.completion',
+        created,
+        model: responseModel,
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: contentText,
+              ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+            },
+            finish_reason: toolCalls.length > 0 && finishReason === 'stop' ? 'tool_calls' : finishReason,
+          },
+        ],
+        ...(usage ? { usage } : {}),
+      };
+    } catch (err: unknown) {
+      if (isFirstChunkTimeout && !effectiveSignal?.aborted) {
+        throw new Error(
+          `O provedor ${this.name} (${payload.model}) não respondeu nos primeiros 25 segundos (conexão travada ou fila sobrecarregada). Selecione outro modelo no menu abaixo.`
+        );
+      }
+      throw err;
+    } finally {
+      if (firstChunkTimer) {
+        clearTimeout(firstChunkTimer);
+      }
+      clearTimeout(globalTimer);
+      if (effectiveSignal) {
+        effectiveSignal.removeEventListener('abort', abortHandler);
       }
       if (reader) {
         try {

@@ -20,8 +20,8 @@ O **AG Universal AI** atua como um motor unificado e assistente de IA multi-prov
    - Gerencia **14 provedores nativos** (2 locais: Ollama, LM Studio; 12 nuvem: OpenAI, Groq, OpenRouter, DashScope Qwen, Moonshot Kimi, DeepSeek, SiliconFlow, Together AI, Fireworks AI, NVIDIA NIM, Z.ai GLM e Google Gemini) mais provedor customizado compatível com OpenAI.
    - Executa descoberta ao vivo (`/models`), quarentena/cooldown por classe de erro, downscale defensivo em `402` (`max_tokens: 750`), `Auto-Heal + Retry` transparente com reversão (`Desfazer`) e métricas locais.
 
-4. **SynAI Agents, Superpoderes & Custom Tool Forge**:
-   - Orquestra 5 personas (`Supervisor`, `Planner`, `Coder`, `Security`, `Reviewer`), sub-agentes paralelos, modos **`Ask | Plan | Agent`** governados por `ToolRiskLevel` (`read`, `write`, `destructive`, `exec`, `network`), ferramentas completas de workspace multi-root/LSP/Git/background e extensão declarativa via `.ag/tools/*.tool.json` com Checkpoints CoW persistidos em disco (`checkpoints.json`).
+4. **SynAI Agents, Agent Engine v2, Superpoderes & Custom Tool Forge**:
+   - Orquestra 5 personas (`Supervisor`, `Planner`, `Coder`, `Security`, `Reviewer`), sub-agentes paralelos, modos **`Ask | Plan | Agent`** governados por `ToolRiskLevel` (`read`, `write`, `destructive`, `exec`, `network`), loop streaming com **`Stop/Abort` real**, **Context Budgeter / Auto-Compactação**, parser JSON/XML balanceado, execução paralela de leituras (`read`), `PlanExecutor` ativo, ferramentas multi-root/LSP/Git/background e extensão declarativa via `.ag/tools/*.tool.json` com Checkpoints CoW persistidos em disco (`checkpoints.json`).
 
 ---
 
@@ -39,4 +39,4 @@ O **AG Universal AI** atua como um motor unificado e assistente de IA multi-prov
 
 ---
 
-**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:25:00
+**Versão:** 0.17.0 | **Última Revisão:** 2026-11-27 18:32:00

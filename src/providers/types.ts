@@ -197,6 +197,11 @@ export interface HealthStatus {
 
 // ─── Provider Interface ─────────────────────────────────────────────────────
 
+export interface StreamChatCallbacks {
+  onTextDelta?: (chunk: string) => void;
+  onReasoningDelta?: (chunk: string) => void;
+}
+
 export interface ILLMProvider {
   readonly id: string;
   readonly name: string;
@@ -204,6 +209,11 @@ export interface ILLMProvider {
 
   chat(request: ChatCompletionRequest): Promise<ChatCompletionResponse>;
   stream(request: ChatCompletionRequest, signal?: AbortSignal): AsyncIterable<string>;
+  chatStream?(
+    request: ChatCompletionRequest,
+    callbacks?: StreamChatCallbacks,
+    signal?: AbortSignal
+  ): Promise<ChatCompletionResponse>;
   health(): Promise<HealthStatus>;
   capabilities(): ProviderCapabilities;
   listModels?(): Promise<ModelInfo[]>;

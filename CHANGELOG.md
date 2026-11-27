@@ -5,6 +5,18 @@ Todas as alterações relevantes da extensão **AG Universal AI** são documenta
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-11-27
+
+### Adicionado
+- **Parser Balanceado JSON/XML** (`src/agent/tool-call-parser.ts`): extração por varredura balanceada de chaves/strings (`extractBalancedJsonObjects`), blocos `<tool_call>{...}</tool_call>` e `<invoke name="..."><parameter>` (`parseToolCallsFromText`), eliminando truncamentos em código com arrays ou chaves aninhadas.
+- **Orçamento de Contexto & Auto-Compactação** (`src/agent/context-budgeter.ts`): truncamento cabeça/cauda (`70%/30%`) para saídas extensas (`truncateToolOutput`) e compactação determinística acima de 85% do orçamento (`compactConversationMessages`), preservando integralmente pares `assistant(tool_calls)` + `tool`.
+- **Streaming com Tool Calls & Segurança de Abort** (`src/providers/types.ts`, `src/providers/openai-adapter.ts`, `src/providers/provider-manager.ts`): adicionados `OpenAIAdapter.chatStream()` e `ProviderManager.chatStreamWithResilience()`, além da proteção em `streamWithResilience()` para que cancelamentos manuais (`AbortSignal`) nunca coloquem modelos saudáveis em quarentena.
+- **Agent Engine v2 & `PlanExecutor` Integrado** (`src/agent/engine.ts`, `src/agent/executor.ts`, `src/agent/approval.ts`): streaming em tempo real no loop, cancelamento unificado via `AbortSignal` / `CancellationToken`, loteamento paralelo automático de ferramentas nível `read` (até 6 simultâneas), integração real de `PlanExecutor.executePlan()` com estados `[PENDING]` / `[RUNNING]` / `[DONE]` / `[FAILED]`.
+- **Botão `Stop` na Barra Lateral & Configurações** (`src/ui/sidebar-webview.ts`, `src/extension.ts`, `package.json`): controle de aborto em tempo real (`abort` / `aborted`) para Chat, Plan e Agent, e configurações `agent.maxIterations`, `agent.maxContextTokens` e `agent.enableParallelReadTools`.
+
+### Validado
+- `125 passing` testes unitários (`npm test`, incluindo [test/agent-engine-v2.test.ts](test/agent-engine-v2.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+
 ## [0.16.0] - 2026-11-27
 
 ### Adicionado

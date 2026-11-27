@@ -109,6 +109,11 @@ Integração direta via `stdio` ou `SSE` sem necessidade de servidores intermedi
 - **Custom Tool Forge (`src/tools/custom-tool-forge.ts`)**: manifestos `.ag/tools/*.tool.json` com hot-reload (`shell`, `http`, `node-script`), proteção contra metacaracteres e meta-ferramentas (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`).
 - **MCP Registry Sync (`src/mcp/server.ts`, `src/mcp/tools.ts`)**: `toMCPToolDefinitions(toolRegistry)` mantém o catálogo `tools/list` sincronizado em tempo real com ferramentas built-in e customizadas.
 
+### 4.11 Agent Engine v2 (`v0.17.0`)
+- **Streaming & Cancelamento Real (`openai-adapter.ts`, `provider-manager.ts`, `sidebar-webview.ts`)**: deltas de texto e `<think>` em tempo real no loop agêntico via `chatStreamWithResilience()` com botão **`Stop`** e `AbortSignal` sem falsos positivos de quarentena.
+- **Context Budgeter & Parser Balanceado (`context-budgeter.ts`, `tool-call-parser.ts`)**: truncamento `70%/30%`, compactação de turnos preservando integridade de `tool_calls`/`tool`, extração balanceada de JSON aninhado e suporte a tags XML `<tool_call>`/`<invoke>`.
+- **Leituras Paralelas & `PlanExecutor` (`engine.ts`, `executor.ts`)**: lotes contíguos de ferramentas nível `read` em paralelo (máx. 6) e execução passo a passo rastreada via `PlanExecutor.executePlan()`.
+
 ---
 
 ## 5. Diretrizes de Segurança & Telemetria
@@ -119,4 +124,4 @@ Integração direta via `stdio` ou `SSE` sem necessidade de servidores intermedi
 
 ---
 
-**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:25:00
+**Versão:** 0.17.0 | **Última Revisão:** 2026-11-27 18:32:00

@@ -19,6 +19,7 @@ import type { DomainRulesManager } from '../domains/domain-rules-manager';
 import type { AgentMode, ToolApprovalRequest, ToolApprovalDecision } from '../agent/approval';
 import type { CheckpointManager } from '../agent/checkpoint-manager';
 import type { CustomToolForge } from '../tools/custom-tool-forge';
+import type { PlanExecutor } from '../agent/executor';
 
 export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private view?: vscode.WebviewView;
@@ -26,8 +27,10 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
   private domainRulesManager?: DomainRulesManager;
   private checkpointManager?: CheckpointManager;
   private customToolForge?: CustomToolForge;
+  private planExecutor?: PlanExecutor;
   private pendingApprovals = new Map<string, (decision: ToolApprovalDecision) => void>();
   private sessionAutoApprove = false;
+  private activeAbortController?: AbortController;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -39,11 +42,13 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     private readonly outputChannel: vscode.OutputChannel,
     domainRulesManager?: DomainRulesManager,
     checkpointManager?: CheckpointManager,
-    customToolForge?: CustomToolForge
+    customToolForge?: CustomToolForge,
+    planExecutor?: PlanExecutor
   ) {
     this.domainRulesManager = domainRulesManager;
     this.checkpointManager = checkpointManager;
     this.customToolForge = customToolForge;
+    this.planExecutor = planExecutor;
     this.disposables.push(
       this.providerManager.onDidChangeProvider(() => this.postStateUpdate()),
       this.providerManager.onDidHealModel((event) => {
@@ -84,9 +89,13 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     this.postStateUpdate();
   }
 
-  private cancelPendingApprovals(reason?: string): void {
+  public setPlanExecutor(executor: PlanExecutor): void {
+    this.planExecutor = executor;
+  }
+
+  private cancelPendingApprovals(reason?: string, action: 'skip' | 'abort' = 'skip'): void {
     for (const resolve of this.pendingApprovals.values()) {
-      resolve({ action: 'skip', reason: reason || 'Operation cancelled' });
+      resolve({ action, reason: reason || 'Operation cancelled' });
     }
     this.pendingApprovals.clear();
   }
@@ -170,6 +179,14 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
             break;
           case 'agent':
             await this.handleAgent(msg.text, msg.personaId);
+            break;
+          case 'abort':
+            if (this.activeAbortController) {
+              this.activeAbortController.abort();
+              this.activeAbortController = undefined;
+            }
+            this.cancelPendingApprovals('Stopped by user', 'abort');
+            this.post({ type: 'aborted' });
             break;
           case 'pickFile': {
             const uris = await vscode.window.showOpenDialog({
@@ -523,6 +540,12 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
 
     this.log(`Calling ${provider.name} (${provider.config.model})...`);
 
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+    }
+    const runAbort = new AbortController();
+    this.activeAbortController = runAbort;
+
     let full = '';
     try {
       const stream = this.providerManager.streamWithResilience(
@@ -533,6 +556,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
           stream: true,
         },
         {
+          signal: runAbort.signal,
           requireVision: Boolean(images && images.length > 0),
           onHeal: (event) => {
             this.post({ type: 'modelHealed', event });
@@ -542,10 +566,24 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       );
 
       for await (const chunk of stream) {
+        if (runAbort.signal.aborted) {
+          break;
+        }
         full += chunk;
         this.post({ type: 'chunk', text: chunk });
       }
     } catch (err: unknown) {
+      if (runAbort.signal.aborted) {
+        const stopText = full ? `${full}\n\n*[Execução interrompida pelo usuário]*` : '*[Execução interrompida pelo usuário]*';
+        await this.sessionManager.addMessage(
+          'assistant',
+          stopText,
+          provider.id,
+          provider.config.model
+        );
+        this.post({ type: 'aborted', text: stopText });
+        return;
+      }
       const rawMsg = err instanceof Error ? err.message : String(err);
       this.log(`Provider ${provider.id} failed after resilience: ${rawMsg}`);
 
@@ -566,6 +604,17 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       }
 
       full = `[Error] ${provider.name}: ${formattedMsg}`;
+    } finally {
+      if (this.activeAbortController === runAbort) {
+        this.activeAbortController = undefined;
+      }
+    }
+
+    if (runAbort.signal.aborted) {
+      const stopText = full ? `${full}\n\n*[Execução interrompida pelo usuário]*` : '*[Execução interrompida pelo usuário]*';
+      await this.sessionManager.addMessage('assistant', stopText, provider.id, provider.config.model);
+      this.post({ type: 'aborted', text: stopText });
+      return;
     }
 
     const latestProvider = this.providerManager.getActiveProvider() || provider;
@@ -599,6 +648,12 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       return;
     }
 
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+    }
+    const runAbort = new AbortController();
+    this.activeAbortController = runAbort;
+
     try {
       this.post({
         type: 'chunk',
@@ -631,6 +686,7 @@ Instructions:
           mode: 'plan',
           approvalPolicy: 'always',
           alwaysApproveReadOnly: true,
+          signal: runAbort.signal,
         }
       );
 
@@ -644,8 +700,16 @@ Instructions:
         status: 'success',
       });
       await this.sessionManager.addMessage('assistant', result.response, providerId, model);
-      this.post({ type: 'done', text: result.response });
+      if (result.aborted || runAbort.signal.aborted) {
+        this.post({ type: 'aborted', text: result.response });
+      } else {
+        this.post({ type: 'done', text: result.response });
+      }
     } catch (err: unknown) {
+      if (runAbort.signal.aborted) {
+        this.post({ type: 'aborted' });
+        return;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       this.log(`Plan error: ${msg}`);
       this.providerManager.recordMetric({
@@ -659,6 +723,10 @@ Instructions:
         errorMessage: msg,
       });
       this.post({ type: 'error', text: msg });
+    } finally {
+      if (this.activeAbortController === runAbort) {
+        this.activeAbortController = undefined;
+      }
     }
   }
 
@@ -671,6 +739,12 @@ Instructions:
 
     await this.sessionManager.addMessage('user', goal, activeProvider?.id, activeProvider?.config.model);
 
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+    }
+    const runAbort = new AbortController();
+    this.activeAbortController = runAbort;
+
     try {
       this.post({
         type: 'chunk',
@@ -681,12 +755,6 @@ Instructions:
       const planSummary = plan.steps
         .map((s) => `• Step ${s.id}: ${s.description}`)
         .join('\n');
-
-      const planDisplay = `### Execution Plan (${plan.steps.length} steps)\n*Strategy: ${plan.rationale}*\n\n` +
-        plan.steps.map((s) => `• **Step ${s.id}:** ${s.description}`).join('\n') +
-        `\n\n---\n*Persona **${persona.name}** executing tasks...*\n\n`;
-
-      this.post({ type: 'chunk', text: planDisplay });
 
       const activeEd = vscode.window.activeTextEditor;
       const activeFile = activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
@@ -704,37 +772,62 @@ Execute the planned steps systematically using available tools. Be concise, veri
         agentSystemPrompt += '\n\n' + rulesPrompt.trim();
       }
 
-      const result = await this.agentEngine.run(
-        goal,
-        agentSystemPrompt,
-        (chunk: string) => this.post({ type: 'chunk', text: chunk }),
-        undefined,
-        persona.id,
-        {
-          mode: 'agent',
-          approvalPolicy: this.sessionAutoApprove ? 'always' : undefined,
-          onToolApproval: async (req: ToolApprovalRequest): Promise<ToolApprovalDecision> => {
-            if (this.sessionAutoApprove) {
-              return { action: 'allow' };
-            }
+      const runOptions = {
+        mode: 'agent' as const,
+        signal: runAbort.signal,
+        approvalPolicy: this.sessionAutoApprove ? ('always' as const) : undefined,
+        onToolApproval: async (req: ToolApprovalRequest): Promise<ToolApprovalDecision> => {
+          if (runAbort.signal.aborted) {
+            return { action: 'abort', reason: 'Stopped by user' };
+          }
+          if (this.sessionAutoApprove) {
+            return { action: 'allow' };
+          }
 
-            return new Promise<ToolApprovalDecision>((resolve) => {
-              this.pendingApprovals.set(req.id, resolve);
-              this.post({
-                type: 'toolApprovalRequest',
-                id: req.id,
-                toolName: req.toolName,
-                riskLevel: req.riskLevel || 'exec',
-                args: req.args,
-                filePath: req.filePath,
-                summary: req.summary,
-                hasDiff: Boolean(req.diff),
-                proposedContent: req.diff?.proposedContent,
-              });
+          return new Promise<ToolApprovalDecision>((resolve) => {
+            this.pendingApprovals.set(req.id, resolve);
+            this.post({
+              type: 'toolApprovalRequest',
+              id: req.id,
+              toolName: req.toolName,
+              riskLevel: req.riskLevel || 'exec',
+              args: req.args,
+              filePath: req.filePath,
+              summary: req.summary,
+              hasDiff: Boolean(req.diff),
+              proposedContent: req.diff?.proposedContent,
             });
-          },
-        }
-      );
+          });
+        },
+      };
+
+      let result;
+      if (this.planExecutor) {
+        const execOut = await this.planExecutor.executePlan(
+          plan,
+          this.agentEngine,
+          agentSystemPrompt,
+          (chunk: string) => this.post({ type: 'chunk', text: chunk }),
+          undefined,
+          persona.id,
+          runOptions
+        );
+        result = execOut.result;
+      } else {
+        const planDisplay = `### Execution Plan (${plan.steps.length} steps)\n*Strategy: ${plan.rationale}*\n\n` +
+          plan.steps.map((s) => `• **Step ${s.id}:** ${s.description}`).join('\n') +
+          `\n\n---\n*Persona **${persona.name}** executing tasks...*\n\n`;
+        this.post({ type: 'chunk', text: planDisplay });
+        result = await this.agentEngine.run(
+          goal,
+          agentSystemPrompt,
+          (chunk: string) => this.post({ type: 'chunk', text: chunk }),
+          undefined,
+          persona.id,
+          runOptions
+        );
+      }
+
       const latencyMs = Date.now() - startTime;
       const totalChars = result.response.length;
       this.providerManager.recordMetric({
@@ -752,7 +845,11 @@ Execute the planned steps systematically using available tools. Be concise, veri
         providerId,
         model
       );
-      this.post({ type: 'done', text: result.response });
+      if (result.aborted || runAbort.signal.aborted) {
+        this.post({ type: 'aborted', text: result.response });
+      } else {
+        this.post({ type: 'done', text: result.response });
+      }
 
       if (result.checkpointId) {
         this.post({
@@ -762,6 +859,10 @@ Execute the planned steps systematically using available tools. Be concise, veri
         });
       }
     } catch (err: unknown) {
+      if (runAbort.signal.aborted) {
+        this.post({ type: 'aborted' });
+        return;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       this.log(`Agent error: ${msg}`);
       this.providerManager.recordMetric({
@@ -775,6 +876,10 @@ Execute the planned steps systematically using available tools. Be concise, veri
         errorMessage: msg,
       });
       this.post({ type: 'error', text: msg });
+    } finally {
+      if (this.activeAbortController === runAbort) {
+        this.activeAbortController = undefined;
+      }
     }
   }
 
@@ -1087,6 +1192,9 @@ Execute the planned steps systematically using available tools. Be concise, veri
       .risk-destructive { background: #450a0a; border-color: #b91c1c; color: #fca5a5; }
       .risk-exec { background: #451a03; border-color: #b45309; color: #fcd34d; }
       .risk-network { background: #0c4a6e; border-color: #0284c7; color: #7dd3fc; }
+
+      .stop-pill { background: #7f1d1d; color: #ffffff; border: 1px solid #b91c1c; border-radius: 14px; padding: 4px 12px; cursor: pointer; font-weight: 600; font-size: 11px; display: none; align-items: center; gap: 4px; transition: background-color 0.15s ease, border-color 0.15s ease; flex-shrink: 0; }
+      .stop-pill:hover { background: #991b1b; border-color: #dc2626; }
     `;
   }
 
@@ -1164,6 +1272,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
         </div>
       </div>
       <button type="button" id="btnSend" class="send-pill">Send <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+      <button type="button" id="btnStop" class="stop-pill" title="Stop active execution">Stop</button>
     </div>
   </div>`;
   }
@@ -1432,6 +1541,9 @@ Execute the planned steps systematically using available tools. Be concise, veri
     }
   });
   bindClick('btnSend', function() { doSend(); });
+  bindClick('btnStop', function() {
+    window.__agPost('abort');
+  });
   bindClick('btnAttachFile', function() { window.__agPost('pickFile'); });
 
   bindClick('btnToggleKey', function() {
@@ -1751,12 +1863,20 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
   // ─── Send Function ─────────────────────────────────
   var lastStreamStartTime = 0;
-  function resetSendBtn(){
+  function setRunningState(running) {
     var sendBtn = document.getElementById('btnSend');
-    if(sendBtn){
-      sendBtn.textContent = 'Send';
+    var stopBtn = document.getElementById('btnStop');
+    if (sendBtn) {
+      sendBtn.style.display = running ? 'none' : 'inline-flex';
       sendBtn.style.opacity = '1';
+      sendBtn.textContent = 'Send';
     }
+    if (stopBtn) {
+      stopBtn.style.display = running ? 'inline-flex' : 'none';
+    }
+  }
+  function resetSendBtn(){
+    setRunningState(false);
   }
 
   function doSend(){
@@ -1781,12 +1901,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       return;
     }
     lastStreamStartTime = Date.now();
-
-    var sendBtn = document.getElementById('btnSend');
-    if(sendBtn){
-      sendBtn.textContent = 'Sending...';
-      sendBtn.style.opacity = '0.7';
-    }
+    setRunningState(true);
 
     // Immediately clear input box for high responsiveness
     inputEl.value = '';
@@ -2020,6 +2135,18 @@ Execute the planned steps systematically using available tools. Be concise, veri
         if(chatEl) chatEl.innerHTML = '';
         streamEl = null;
         currentStreamText = '';
+      }
+      else if(m.type === 'aborted'){
+        resetSendBtn();
+        var stopText = m.text || (currentStreamText ? currentStreamText + String.fromCharCode(10, 10) + '*[Execution stopped by user]*' : '*[Execution stopped by user]*');
+        if(streamEl){
+          streamEl.innerHTML = md(stopText);
+          streamEl = null;
+        } else {
+          addMsg('assistant', stopText);
+        }
+        currentStreamText = '';
+        bot();
       }
       else if(m.type === 'toolApprovalRequest'){
         var chatEl = getChat();

@@ -770,6 +770,249 @@ export class ProviderManager implements vscode.Disposable {
   }
 
   /**
+   * Stream a tool-capable chat turn with 402 downscale, model auto-healing,
+   * cross-provider fallback, and zero failure-recording when aborted by user.
+   */
+  public async chatStreamWithResilience(
+    request: ChatCompletionRequest,
+    options?: {
+      requireTools?: boolean;
+      requireVision?: boolean;
+      onTextDelta?: (chunk: string) => void;
+      onReasoningDelta?: (chunk: string) => void;
+      onHeal?: (event: ModelHealEvent) => void;
+      signal?: AbortSignal;
+    }
+  ): Promise<{
+    response: ChatCompletionResponse;
+    providerId: string;
+    model: string;
+    healEvents: ModelHealEvent[];
+  }> {
+    const active = this.getActiveProvider();
+    if (!active) {
+      throw new Error('No active AI provider configured. Use the command palette to select one.');
+    }
+
+    let currentProvider: ILLMProvider = active;
+    let currentModel = request.model || active.config.model;
+    let effectiveMaxTokens = request.max_tokens;
+    let downscaled402 = false;
+    let healedFrom: string | undefined;
+    const healEvents: ModelHealEvent[] = [];
+    const attempted = new Set<string>();
+    const sameProviderHeals = new Map<string, number>();
+    const maxAttempts = 6;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const attemptKey = `${currentProvider.id}::${currentModel.toLowerCase()}::${effectiveMaxTokens ?? 'default'}`;
+      attempted.add(attemptKey);
+
+      const effectiveRequest: ChatCompletionRequest = {
+        ...request,
+        model: currentModel,
+        ...(effectiveMaxTokens !== undefined ? { max_tokens: effectiveMaxTokens } : {}),
+        ...(options?.signal ? { signal: options.signal } : {}),
+      };
+
+      let emittedDelta = false;
+      const startTime = Date.now();
+
+      try {
+        let response: ChatCompletionResponse;
+        if (typeof currentProvider.chatStream === 'function') {
+          response = await currentProvider.chatStream(
+            effectiveRequest,
+            {
+              onTextDelta: (chunk) => {
+                emittedDelta = true;
+                options?.onTextDelta?.(chunk);
+              },
+              onReasoningDelta: (chunk) => {
+                emittedDelta = true;
+                options?.onReasoningDelta?.(chunk);
+              },
+            },
+            options?.signal
+          );
+        } else {
+          response = await currentProvider.chat({
+            ...effectiveRequest,
+            stream: false,
+          });
+          const msg = response.choices?.[0]?.message;
+          if (
+            msg &&
+            (!msg.tool_calls || msg.tool_calls.length === 0) &&
+            typeof msg.content === 'string' &&
+            msg.content.length > 0
+          ) {
+            emittedDelta = true;
+            options?.onTextDelta?.(msg.content);
+          }
+        }
+
+        const latencyMs = Date.now() - startTime;
+        const usedModel = response.model || currentModel;
+        this.lifecycleManager.recordSuccess(currentProvider.id, currentModel, latencyMs);
+        this.recordMetric({
+          providerId: currentProvider.id,
+          model: usedModel,
+          isStream: typeof currentProvider.chatStream === 'function',
+          promptTokens: response.usage?.prompt_tokens || 0,
+          completionTokens: response.usage?.completion_tokens || 0,
+          latencyMs,
+          status: 'success',
+          healedFrom,
+          fallbackUsed: currentProvider.id !== active.id,
+        });
+
+        return {
+          response,
+          providerId: currentProvider.id,
+          model: currentModel,
+          healEvents,
+        };
+      } catch (err: unknown) {
+        if (options?.signal?.aborted) {
+          throw err;
+        }
+
+        const latencyMs = Date.now() - startTime;
+        const classification = this.lifecycleManager.classifyError(err);
+        this.log(
+          `ChatStream "${currentProvider.id}" (${currentModel}) failed [${classification.kind}]: ${classification.message}`
+        );
+
+        this.recordMetric({
+          providerId: currentProvider.id,
+          model: currentModel,
+          isStream: typeof currentProvider.chatStream === 'function',
+          promptTokens: 0,
+          completionTokens: 0,
+          latencyMs,
+          status: 'error',
+          errorMessage: classification.message,
+        });
+
+        if (emittedDelta) {
+          this.lifecycleManager.recordFailure(currentProvider.id, currentModel, err);
+          throw err;
+        }
+
+        if (
+          classification.kind === 'credit-limit' &&
+          !downscaled402 &&
+          (effectiveMaxTokens ?? 4096) > DEFENSIVE_MAX_TOKENS_ON_402
+        ) {
+          downscaled402 = true;
+          effectiveMaxTokens = Math.min(
+            DEFENSIVE_MAX_TOKENS_ON_402,
+            classification.suggestedMaxTokens || DEFENSIVE_MAX_TOKENS_ON_402
+          );
+          continue;
+        }
+
+        if (classification.kind === 'tools-unsupported') {
+          this.lifecycleManager.recordFailure(currentProvider.id, currentModel, err);
+          throw err;
+        }
+
+        this.lifecycleManager.recordFailure(currentProvider.id, currentModel, err);
+
+        if (
+          classification.kind === 'deprecated' ||
+          classification.kind === 'non-chat' ||
+          classification.kind === 'rate-limit' ||
+          classification.kind === 'credit-limit'
+        ) {
+          const policy = this.getDeprecationPolicy();
+          if (policy === 'prompt-user') {
+            const recs = this.getRecommendedReplacements(currentProvider.id, currentModel, 3, {
+              requireTools: options?.requireTools,
+              requireVision: options?.requireVision,
+            });
+            const recList = recs.map((r) => r.id).join(', ') || 'none discovered';
+            throw new Error(
+              `Model "${currentModel}" on ${currentProvider.name} failed (${classification.kind}: ${classification.message}). Recommended live replacements: ${recList}`
+            );
+          }
+
+          const sourceNow = this.getModelDiscoverySource(currentProvider.id);
+          const maxSameHeals = sourceNow === 'live' ? 2 : 1;
+          const usedSameHeals = sameProviderHeals.get(currentProvider.id) || 0;
+
+          const nextSameProvider =
+            usedSameHeals < maxSameHeals
+              ? await this.findNextModelOnProvider(currentProvider, currentModel, attempted, {
+                  requireTools: options?.requireTools,
+                  requireVision: options?.requireVision,
+                })
+              : undefined;
+
+          if (nextSameProvider) {
+            sameProviderHeals.set(currentProvider.id, usedSameHeals + 1);
+            const persist = policy === 'auto-heal-retry' && currentProvider.id === this.activeProviderId;
+            const healEv: ModelHealEvent = {
+              providerId: currentProvider.id,
+              previousModel: currentModel,
+              newProviderId: currentProvider.id,
+              newModel: nextSameProvider,
+              reason: classification.message,
+              failureKind: classification.kind,
+              persisted: persist,
+              timestamp: Date.now(),
+            };
+            if (persist) {
+              this.lastHealSnapshot = {
+                previousProviderId: currentProvider.id,
+                previousModel: currentModel,
+                event: healEv,
+              };
+              await this.setModel(currentProvider.id, nextSameProvider);
+            }
+            this._onDidHealModel.fire(healEv);
+            options?.onHeal?.(healEv);
+            healEvents.push(healEv);
+            healedFrom = healedFrom || `${currentProvider.id}/${currentModel}`;
+            currentModel = nextSameProvider;
+            downscaled402 = false;
+            effectiveMaxTokens = request.max_tokens;
+            continue;
+          }
+        }
+
+        const nextFallback = await this.findNextFallbackProvider(currentProvider.id, attempted);
+        if (nextFallback) {
+          const healEv: ModelHealEvent = {
+            providerId: currentProvider.id,
+            previousModel: currentModel,
+            newProviderId: nextFallback.provider.id,
+            newModel: nextFallback.model,
+            reason: classification.message,
+            failureKind: classification.kind,
+            persisted: false,
+            timestamp: Date.now(),
+          };
+          this._onDidHealModel.fire(healEv);
+          options?.onHeal?.(healEv);
+          healEvents.push(healEv);
+          healedFrom = healedFrom || `${currentProvider.id}/${currentModel}`;
+          currentProvider = nextFallback.provider;
+          currentModel = nextFallback.model;
+          downscaled402 = false;
+          effectiveMaxTokens = request.max_tokens;
+          continue;
+        }
+
+        throw err;
+      }
+    }
+
+    throw new Error('All AI providers and replacement models failed. Check your configuration and API keys.');
+  }
+
+  /**
    * Stream chat completion with transparent 402 token downscale, model auto-healing,
    * and cross-provider fallback whenever failure occurs before user-visible chunks.
    */
@@ -853,7 +1096,9 @@ export class ProviderManager implements vscode.Disposable {
         });
 
         if (options?.signal?.aborted || yieldedAny) {
-          this.lifecycleManager.recordFailure(currentProvider.id, currentModel, err);
+          if (!options?.signal?.aborted) {
+            this.lifecycleManager.recordFailure(currentProvider.id, currentModel, err);
+          }
           throw err;
         }
 

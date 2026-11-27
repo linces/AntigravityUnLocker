@@ -5,8 +5,8 @@
   <img src="https://img.shields.io/badge/Plataforma-VS%20Code%20%7C%20Antigravity%20IDE-0284c7?style=for-the-badge&logo=visualstudiocode" alt="Plataforma" />
   <img src="https://img.shields.io/badge/Provedores-14%20%2B%20Custom-2563eb?style=for-the-badge&logo=openai" alt="Provedores" />
   <img src="https://img.shields.io/badge/Ferramentas-38%20Nativas-0f766e?style=for-the-badge" alt="Ferramentas" />
-  <img src="https://img.shields.io/badge/Testes-117%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
-  <img src="https://img.shields.io/badge/Versao-0.16.0-1d4ed8?style=for-the-badge" alt="Versão" />
+  <img src="https://img.shields.io/badge/Testes-125%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
+  <img src="https://img.shields.io/badge/Versao-0.17.0-1d4ed8?style=for-the-badge" alt="Versão" />
   <img src="https://img.shields.io/badge/Licenca-MIT-334155?style=for-the-badge&logo=opensourceinitiative" alt="Licença" />
 </p>
 
@@ -161,6 +161,12 @@ O próprio agente (ou o desenvolvedor) pode criar novas ferramentas reutilizáve
 - **Aprovação antes de mutar o disco**: cards interativos exibem o badge de risco (`READ`, `WRITE`, `DESTRUCTIVE`, `EXEC`, `NETWORK`), botão **`Ver Diff`** lado a lado (`ag-diff://`), **`Aprovar`**, **`Pular`** (injetando o motivo da recusa no loop para replanejamento) e opção **`Sempre nesta sessão`**.
 - **Time-Travel Rollback Copy-on-Write**: captura snapshots apenas antes da primeira mutação de cada arquivo, persiste manifestos limitados em `checkpoints.json` no `context.storageUri` para sobreviver a reinicializações e restaura diretórios/arquivos inteiros ou exclui arquivos recém-criados com 1 clique (**`Reverter Tarefa`**).
 
+### Agent Engine v2 (`src/agent/`)
+- **Streaming no Loop Agêntico & Stop/Abort Real**: `OpenAIAdapter.chatStream()` e `ProviderManager.chatStreamWithResilience()` transmitem deltas de texto e `<think>` durante a execução agêntica com cancelamento imediato pelo botão **`Stop`** (sem colocar modelos saudáveis em quarentena após interrupção manual).
+- **Context Budgeter & Auto-Compactação (`context-budgeter.ts`)**: truncamento de saídas longas preservando 70% início / 30% fim (`truncateToolOutput`) e compactação automática de turnos intermediários acima de 85% do orçamento sem separar `assistant(tool_calls)` de suas respostas `tool`.
+- **Parser Balanceado JSON/XML (`tool-call-parser.ts`)**: leitura balanceada por caractere suportando chaves/colchetes aninhados em argumentos de código, além de `<tool_call>{...}</tool_call>` e `<invoke><parameter>`.
+- **Leituras Paralelas & `PlanExecutor`**: lotes contíguos de ferramentas nível `read` executam em paralelo (concorrência até 6), mantendo execução sequencial nas etapas mutáveis, e `PlanExecutor.executePlan()` orquestra passos `[PENDING]` -> `[RUNNING]` -> `[DONE]`.
+
 ### Multi-Persona Swarm (`SynAI`) & Sub-agentes Paralelos (`SubagentManager`)
 - **5 Personas especializadas**: `Supervisor`, `Planner`, `Coder`, `Security` e `Reviewer` selecionáveis na Barra Lateral ou via chips (`@supervisor`, `@coder`, `@security`).
 - **Delegação hierárquica e paralela**: `ag_delegateTask` e `ag_delegateParallelTasks` (`Promise.allSettled`) executam missões com histórico isolado, herdando a política de aprovação ativa e respeitando limite configurável de profundidade (`ag-universal-ai.agent.maxSubagentDepth`).
@@ -199,7 +205,7 @@ npm run build && npm run package
 Para instalar a extensão `.vsix` gerada no VS Code (Windows PowerShell, evitando colisão com `code.py` no `PATH`):
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-0.16.0.vsix --force
+& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-0.17.0.vsix --force
 ```
 
 Depois execute `Ctrl+Shift+P` -> **`Developer: Reload Window`**.
@@ -234,6 +240,9 @@ Depois execute `Ctrl+Shift+P` -> **`Developer: Reload Window`**.
 | `agent.approvalPolicy` | `interactive` | Política de aprovação (`interactive`, `auto-edit`, `always`) |
 | `agent.alwaysApproveReadOnly` | `true` | Auto-aprova ferramentas somente leitura |
 | `agent.maxSubagentDepth` | `2` | Profundidade máxima de delegação entre sub-agentes |
+| `agent.maxIterations` | `15` | Limite máximo de iterações por execução do agente (`1-50`) |
+| `agent.maxContextTokens` | `32000` | Orçamento de tokens para disparar auto-compactação do histórico |
+| `agent.enableParallelReadTools` | `true` | Executa chamadas contíguas de leitura (`read`) em paralelo |
 | `modelLifecycle.onDeprecated` | `auto-heal-retry` | Comportamento ao detectar modelo obsoleto (`auto-heal-retry`, `fallback-only`, `prompt-user`) |
 | `modelLifecycle.autoCheckIntervalMinutes` | `60` | Intervalo (min) da reconciliação gratuita `/models` em background |
 | `domainRepositoryPath` / `enableDomainRules` | `""` / `true` | Integração com repositório central de domínios transversais |
@@ -257,4 +266,4 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [./LICENSE](./LICENSE) p
 
 ---
 
-**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:25:00
+**Versão:** 0.17.0 | **Última Revisão:** 2026-11-27 18:32:00

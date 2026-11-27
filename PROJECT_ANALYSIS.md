@@ -8,11 +8,11 @@
 
 ## 1. Sumário Executivo & Evolução da Maturidade
 
-A auditoria inicial do Conselho foi realizada na versão `0.6.6` (quando havia 22 testes unitários e falhas pendentes de lint e contenção). Desde então, todas as vulnerabilidades e lacunas apontadas nos ciclos iniciais foram integralmente sanadas até o marco atual **`v0.16.0`**:
+A auditoria inicial do Conselho foi realizada na versão `0.6.6` (quando havia 22 testes unitários e falhas pendentes de lint e contenção). Desde então, todas as vulnerabilidades e lacunas apontadas nos ciclos iniciais foram integralmente sanadas até o marco atual **`v0.17.0`**:
 
-- **Motor Multi-Provedor**: **14 provedores nativos** (2 locais + 12 nuvem) e suporte a endpoint customizado, com descoberta ao vivo (`ModelDiscoveryService`) e auto-healing (`ModelLifecycleManager`).
-- **Superpoderes de Workspace & Extensibilidade**: **38 ferramentas nativas** com confinamento multi-root, LSP nativo, Git somente leitura, terminal em background, **Checkpoints CoW persistidos em disco**, **Custom Tool Forge** (`.ag/tools/*.tool.json`), **MCP bidirecional** sincronizado com o `ToolRegistry` e modos **`Ask | Plan | Agent`**.
-- **Qualidade & Governança**: **117 testes unitários aprovados (`npm test`)**, ESLint v9 plano com **0 erros**, compilação TypeScript estrita com **0 erros** e **Esteira Anti-Vibe Coding de 6 Camadas** com **0 violações**.
+- **Motor Multi-Provedor**: **14 provedores nativos** (2 locais + 12 nuvem) e suporte a endpoint customizado, com descoberta ao vivo (`ModelDiscoveryService`), streaming de `tool_calls` (`chatStream`) e auto-healing (`ModelLifecycleManager`).
+- **Agent Engine v2 & Superpoderes de Workspace**: **38 ferramentas nativas**, **Custom Tool Forge** (`.ag/tools/*.tool.json`), **Checkpoints CoW persistidos em disco**, streaming no loop agêntico com **`Stop/Abort` real**, **Context Budgeter / Auto-Compactação**, parser JSON/XML balanceado, execução paralela de leituras (`read`), `PlanExecutor` integrado, **MCP bidirecional** e modos **`Ask | Plan | Agent`**.
+- **Qualidade & Governança**: **125 testes unitários aprovados (`npm test`)**, ESLint v9 plano com **0 erros**, compilação TypeScript estrita com **0 erros** e **Esteira Anti-Vibe Coding de 6 Camadas** com **0 violações**.
 
 ### Scorecard Dimensional Consolidado
 
@@ -38,7 +38,7 @@ A auditoria inicial do Conselho foi realizada na versão `0.6.6` (quando havia 2
 | **SEC-02** | `src/tools/workspace-tools.ts` | `resolveUri` sem validação de raiz. | Unificado em `src/tools/workspace-path.ts` com proteção multi-root e `.git` (`v0.15.0`). |
 | **SEC-03** | `src/chat/participant.ts` | Exposição de `fsPath` absoluto no prompt. | Substituído por caminho relativo via `vscode.workspace.asRelativePath` (`v0.6.7`). |
 | **UX-01** | `src/providers/openai-adapter.ts` | `reasoning_content` misturado ao texto final. | Delimitado em `<think>...</think>` com bloco retrátil na UI (`v0.7.0`). |
-| **ARC-01** | `src/agent/executor.ts` | `PlanExecutor` instanciado em `src/extension.ts` ainda sem integração ao loop principal. | Planejado para unificação direta no `AgentEngine v2` (`v0.17.0`). |
+| **ARC-01** | `src/agent/executor.ts` | `PlanExecutor` instanciado em `src/extension.ts` ainda sem integração ao loop principal. | Integrado ao `AgentEngine v2`, Sidebar `handleAgent` e comando `ag-universal-ai.runAgent` via `executePlan()` (`v0.17.0`). |
 
 ---
 
@@ -60,14 +60,9 @@ flowchart LR
   - **`v0.14.0`**: Privacidade/CSP estrita, `ModelLifecycleManager` (8 classes de falha, quarentena persistente, `402` downscale 750 tokens, `Auto-Heal + Retry`, botão `Desfazer`, `Audit Models`, Dashboard Health Registry) e Esteira Anti-Vibe 6 Camadas (102 testes).
   - **`v0.15.0`**: Superpoderes de Workspace: resolvedor multi-root `workspace-path.ts`, FS completo (`ag_createDirectory`, `ag_deleteFile`, `ag_moveFile`, `ag_copyFile`, `ag_fileInfo`), grep regex real em até 5.000 arquivos + `ag_findFiles` + `ag_listWorkspaces`, LSP nativo (`ag_findSymbols`, `ag_getDefinition`, `ag_findReferences`, `ag_getHover`), Git somente leitura (`ag_gitStatus`, `ag_gitDiff`, `ag_gitLog`), processos em background no terminal e persistência de Checkpoints em `checkpoints.json` (111 testes).
   - **`v0.16.0`**: `CustomToolForge` (`.ag/tools/*.tool.json` com runtimes `shell`/`http`/`node-script` e hot-reload), meta-tools (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`), política universal `ToolRiskLevel` e `AgentMode`, `MCPServer` sincronizado com o `ToolRegistry` e seletor `Ask | Plan | Agent` com badges de risco na Barra Lateral (117 testes).
+  - **`v0.17.0`**: **Agent Engine v2** — `OpenAIAdapter.chatStream` + `ProviderManager.chatStreamWithResilience`, botão **`Stop`** com cancelamento real sem quarentena falsa, `ContextBudgeter` (truncamento 70/30 + auto-compactação preservando pares `tool_calls`/`tool`), parser JSON/XML balanceado (`tool-call-parser.ts`), loteamento paralelo de ferramentas nível `read` e integração ativa do `PlanExecutor` (125 testes).
 
-### Próximo Roadmap (`v0.17.0` -> `v1.0.0`)
-- **`v0.17.0` — Agent Engine v2**:
-  - [ ] Streaming real durante o loop agêntico com botão funcional de Stop/Abort.
-  - [ ] Context Budgeter e Auto-Compaction para conversas e tool outputs extensos.
-  - [ ] Parser balanceado de JSON/XML para fallback de chamadas de ferramentas.
-  - [ ] Execução paralela automática de ferramentas de nível `read` no mesmo turno.
-  - [ ] Integração ou consolidação definitiva do `PlanExecutor` (`src/agent/executor.ts`) com o `AgentEngine`.
+### Próximo Roadmap (`v1.0.0`)
 - **`v1.0.0` — Enterprise Polish & Marketplace**:
   - [ ] Telemetria inline de tokens e latência no rodapé das mensagens na Barra Lateral.
   - [ ] Throttle com `requestAnimationFrame` para renderização progressiva de Markdown.
@@ -76,4 +71,4 @@ flowchart LR
 
 ---
 
-**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:25:00
+**Versão:** 0.17.0 | **Última Revisão:** 2026-11-27 18:32:00

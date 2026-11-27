@@ -2,7 +2,7 @@
    "name": "ag-universal-ai",
    "displayName": "AG Universal AI",
    "description": "Universal multi-provider AI assistant for VS Code & Antigravity IDE — Code completion, chat, agent workflows, MCP, and tool calling powered by any OpenAI-compatible backend.",
-   "version": "0.16.0",
+   "version": "0.17.0",
    "publisher": "linces",
    "icon": "resources/icons/ag-icon.png",
    "license": "MIT",
@@ -391,6 +391,24 @@
                "type": "number",
                "default": 2,
                "description": "Maximum recursion depth for hierarchical subagent delegation (prevents infinite delegation loops)."
+            },
+            "ag-universal-ai.agent.maxIterations": {
+               "type": "number",
+               "default": 15,
+               "minimum": 1,
+               "maximum": 50,
+               "description": "Maximum agentic loop iterations per task execution."
+            },
+            "ag-universal-ai.agent.maxContextTokens": {
+               "type": "number",
+               "default": 32000,
+               "minimum": 2048,
+               "description": "Token budget threshold used to trigger automatic middle-turn conversation compaction."
+            },
+            "ag-universal-ai.agent.enableParallelReadTools": {
+               "type": "boolean",
+               "default": true,
+               "description": "Execute consecutive read-only tool calls concurrently during Agent Engine v2 turns."
             },
             "ag-universal-ai.agent.defaultMode": {
                "type": "string",

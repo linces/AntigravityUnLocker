@@ -1,8 +1,9 @@
 /**
- * AG Universal AI — Agent Engine
+ * AG Universal AI — Agent Engine v2
  *
- * Implements the agentic loop: prompt → LLM → tool calls → execution → feedback → LLM
- * With safety guards, iteration limits, and user confirmation for destructive actions.
+ * Implements the streaming, abort-safe, context-budgeted agentic loop:
+ * auto-compaction -> streamed/native LLM turn -> balanced JSON/XML fallback parser ->
+ * parallel read-only tool batching -> sequential HITL approval & Self-Correction Harness.
  */
 
 import * as vscode from 'vscode';
@@ -17,18 +18,34 @@ import type {
   ToolApprovalDecision,
   ApprovalPolicy,
   DiffPreviewData,
+  ToolRiskLevel,
 } from './approval';
 import { AGDiffProvider } from '../ui/diff-provider';
 import type { CheckpointManager } from './checkpoint-manager';
 import { evaluateToolPolicy, getBuiltInToolRiskLevel } from '../tools/tool-risk';
+import { parseToolCallsFromText } from './tool-call-parser';
+import { compactConversationMessages, truncateToolOutput } from './context-budgeter';
 
-const MAX_ITERATIONS = 10;
+const DEFAULT_MAX_ITERATIONS = 15;
+const PARALLEL_READ_CONCURRENCY = 6;
 
 export interface AgentResult {
   response: string;
   toolCalls: Array<{ name: string; args: Record<string, unknown>; result: string }>;
   iterations: number;
   checkpointId?: string;
+  aborted?: boolean;
+  compactions?: number;
+}
+
+interface ParsedToolCallEntry {
+  toolCall: { id: string; function: { name: string; arguments: string } };
+  toolName: string;
+  toolArgs: Record<string, unknown>;
+  riskLevel: ToolRiskLevel;
+  allowed: boolean;
+  requiresApproval: boolean;
+  blockReason?: string;
 }
 
 export class AgentEngine implements vscode.Disposable {
@@ -52,13 +69,6 @@ export class AgentEngine implements vscode.Disposable {
 
   /**
    * Run an agentic loop: the LLM can call tools iteratively until it produces a final answer.
-   *
-   * @param userMessage The user's request
-   * @param systemPrompt The system prompt context
-   * @param stream Optional stream to send intermediate progress to the chat UI
-   * @param token Cancellation token
-   * @param personaId Optional persona ID to specialize agent behavior
-   * @param options Optional configuration and approval callback
    */
   public async run(
     userMessage: string,
@@ -96,9 +106,13 @@ export class AgentEngine implements vscode.Disposable {
       typeof (this.toolRegistry as any).getToolDefinitionsForMode === 'function'
         ? this.toolRegistry.getToolDefinitionsForMode(mode)
         : this.toolRegistry.getToolDefinitions();
+
     const toolCallLog: AgentResult['toolCalls'] = [];
     let iterations = 0;
     let finalResponse = '';
+    let completedWithFinalAnswer = false;
+    let aborted = false;
+    let compactions = 0;
 
     let useNativeTools = this.providerManager.lifecycleManager
       ? this.providerManager.lifecycleManager.doesModelSupportNativeTools(provider.id, provider.config.model)
@@ -112,12 +126,41 @@ export class AgentEngine implements vscode.Disposable {
     const alwaysApproveReadOnly =
       options?.alwaysApproveReadOnly ??
       config.get<boolean>('agent.alwaysApproveReadOnly', true);
+    const maxIterations = Math.min(
+      Math.max(1, options?.maxIterations ?? config.get<number>('agent.maxIterations', DEFAULT_MAX_ITERATIONS)),
+      50
+    );
+    const maxContextTokens = config.get<number>('agent.maxContextTokens', 32000);
+    const maxToolOutputChars = config.get<number>('agent.maxToolOutputChars', 12000);
+    const enableParallelReads = config.get<boolean>('agent.enableParallelReadTools', true);
+
+    const runController = new AbortController();
+    const cleanupFns: Array<() => void> = [];
+
+    if (token) {
+      if (token.isCancellationRequested) {
+        runController.abort();
+      } else if (typeof token.onCancellationRequested === 'function') {
+        const sub = token.onCancellationRequested(() => runController.abort());
+        cleanupFns.push(() => sub.dispose());
+      }
+    }
+    if (options?.signal) {
+      if (options.signal.aborted) {
+        runController.abort();
+      } else {
+        const onAbort = () => runController.abort();
+        options.signal.addEventListener('abort', onAbort);
+        cleanupFns.push(() => options.signal!.removeEventListener('abort', onAbort));
+      }
+    }
 
     let checkpointId: string | undefined;
     if (
       this.checkpointManager &&
       mode === 'agent' &&
-      (!options?.currentDepth || options.currentDepth === 0)
+      (!options?.currentDepth || options.currentDepth === 0) &&
+      !runController.signal.aborted
     ) {
       const cleanGoal = userMessage.trim().replace(/\r?\n/g, ' ').slice(0, 60);
       const ckpt = this.checkpointManager.createCheckpoint(`Agent: ${cleanGoal}`, 'agent');
@@ -125,278 +168,536 @@ export class AgentEngine implements vscode.Disposable {
       emit(`*Checkpoint criado: \`${ckpt.id}\` antes de iniciar tarefas.*\n\n`);
     }
 
+    const hasStreamResilience = typeof (this.providerManager as any).chatStreamWithResilience === 'function';
+    const hasResilience = typeof (this.providerManager as any).chatWithResilience === 'function';
+    const canStreamTurn = Boolean(
+      stream &&
+      options?.streamTokens !== false &&
+      (hasStreamResilience || typeof provider.chatStream === 'function')
+    );
+
     try {
-      while (iterations < MAX_ITERATIONS) {
-      iterations++;
+      while (iterations < maxIterations) {
+        if (runController.signal.aborted || token?.isCancellationRequested) {
+          aborted = true;
+          this.log('Agent loop cancelled by user');
+          break;
+        }
 
-      if (token?.isCancellationRequested) {
-        this.log('Agent loop cancelled by user');
-        break;
-      }
+        iterations++;
+        this.log(`Agent iteration ${iterations}/${maxIterations}`);
 
-      this.log(`Agent iteration ${iterations}/${MAX_ITERATIONS}`);
+        // Auto-compact older turns when conversation nears context budget
+        const compacted = compactConversationMessages(messages, {
+          maxContextTokens,
+          keepRecentMessages: 6,
+        });
+        if (compacted.compacted) {
+          messages.splice(0, messages.length, ...compacted.messages);
+          compactions++;
+          emit(
+            `\n> *[Context Compacted: ${compacted.removedCount} mensagen(s) antigas resumidas (${compacted.estimatedTokensBefore} -> ${compacted.estimatedTokensAfter} tokens)]*\n\n`
+          );
+        }
 
-      const hasResilience = typeof (this.providerManager as any).chatWithResilience === 'function';
-      let response;
-      if (useNativeTools) {
-        try {
-          if (hasResilience) {
-            const resilient = await this.providerManager.chatWithResilience(
-              {
+        let streamedTextThisTurn = false;
+        let inStreamReasoning = false;
+        const closeReasoningBlock = () => {
+          if (inStreamReasoning) {
+            emit('\n</think>\n\n');
+            inStreamReasoning = false;
+          }
+        };
+        const streamCallbacks = {
+          onReasoningDelta: (chunk: string) => {
+            if (!inStreamReasoning) {
+              emit('<think>\n');
+              inStreamReasoning = true;
+            }
+            emit(chunk);
+            streamedTextThisTurn = true;
+          },
+          onTextDelta: (chunk: string) => {
+            closeReasoningBlock();
+            emit(chunk);
+            streamedTextThisTurn = true;
+          },
+        };
+
+        let response;
+        if (useNativeTools) {
+          try {
+            if (canStreamTurn && hasStreamResilience) {
+              const resilient = await this.providerManager.chatStreamWithResilience(
+                {
+                  model: provider.config.model,
+                  messages,
+                  tools,
+                  tool_choice: 'auto',
+                  temperature: 0.3,
+                  stream: true,
+                },
+                {
+                  requireTools: true,
+                  signal: runController.signal,
+                  ...streamCallbacks,
+                  onHeal: (ev) => {
+                    emit(`\n> **[Model Auto-Heal]** \`${ev.previousModel}\` -> \`${ev.newProviderId}/${ev.newModel}\` (${ev.failureKind})\n\n`);
+                  },
+                }
+              );
+              response = resilient.response;
+            } else if (canStreamTurn && typeof provider.chatStream === 'function') {
+              response = await provider.chatStream(
+                {
+                  model: provider.config.model,
+                  messages,
+                  tools,
+                  tool_choice: 'auto',
+                  temperature: 0.3,
+                  stream: true,
+                  signal: runController.signal,
+                },
+                streamCallbacks,
+                runController.signal
+              );
+            } else if (hasResilience) {
+              const resilient = await this.providerManager.chatWithResilience(
+                {
+                  model: provider.config.model,
+                  messages,
+                  tools,
+                  tool_choice: 'auto',
+                  temperature: 0.3,
+                  stream: false,
+                },
+                {
+                  requireTools: true,
+                  signal: runController.signal,
+                  onHeal: (ev) => {
+                    emit(`\n> **[Model Auto-Heal]** \`${ev.previousModel}\` -> \`${ev.newProviderId}/${ev.newModel}\` (${ev.failureKind})\n\n`);
+                  },
+                }
+              );
+              response = resilient.response;
+            } else {
+              response = await provider.chat({
                 model: provider.config.model,
                 messages,
                 tools,
                 tool_choice: 'auto',
                 temperature: 0.3,
                 stream: false,
-              },
-              {
-                requireTools: true,
-                signal: undefined,
-                onHeal: (ev) => {
-                  emit(`\n> **[Model Auto-Heal]** \`${ev.previousModel}\` -> \`${ev.newProviderId}/${ev.newModel}\` (${ev.failureKind})\n\n`);
-                },
-              }
-            );
-            response = resilient.response;
-          } else {
-            response = await provider.chat({
-              model: provider.config.model,
-              messages,
-              tools,
-              tool_choice: 'auto',
-              temperature: 0.3,
-              stream: false,
-            });
-          }
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          const kind = this.providerManager.lifecycleManager
-            ? this.providerManager.lifecycleManager.classifyError(err).kind
-            : 'tools-unsupported';
+                signal: runController.signal,
+              });
+            }
+          } catch (err: unknown) {
+            closeReasoningBlock();
+            if (runController.signal.aborted) {
+              aborted = true;
+              break;
+            }
+            const msg = err instanceof Error ? err.message : String(err);
+            const kind = this.providerManager.lifecycleManager
+              ? this.providerManager.lifecycleManager.classifyError(err).kind
+              : 'tools-unsupported';
 
-          if (kind === 'tools-unsupported' || kind === 'unknown' || !hasResilience) {
-            this.log(`Native tool payload rejected by ${provider.name}: ${msg}. Retrying without native tools payload...`);
-            useNativeTools = false;
-          } else {
+            if (kind === 'tools-unsupported' || kind === 'unknown' || !hasResilience) {
+              this.log(`Native tool payload rejected by ${provider.name}: ${msg}. Retrying without native tools payload...`);
+              useNativeTools = false;
+              streamedTextThisTurn = false;
+            } else {
+              throw err;
+            }
+          }
+        }
+
+        if (!response && !runController.signal.aborted) {
+          if (!fallbackPromptAppended && messages[0] && messages[0].role === 'system') {
+            messages[0].content += `\n\nAvailable Tools:\n${JSON.stringify(tools, null, 2)}\nTo call a tool, reply with JSON: {"tool_calls":[{"function":{"name":"tool_name","arguments":"{...}"}}]}`;
+            fallbackPromptAppended = true;
+          }
+
+          const activeNow = this.providerManager.getActiveProvider() || provider;
+          try {
+            if (canStreamTurn && hasStreamResilience) {
+              const resilient = await this.providerManager.chatStreamWithResilience(
+                {
+                  model: activeNow.config.model,
+                  messages,
+                  temperature: 0.3,
+                  stream: true,
+                },
+                {
+                  requireTools: false,
+                  signal: runController.signal,
+                  ...streamCallbacks,
+                  onHeal: (ev) => {
+                    emit(`\n> **[Model Auto-Heal]** \`${ev.previousModel}\` -> \`${ev.newProviderId}/${ev.newModel}\` (${ev.failureKind})\n\n`);
+                  },
+                }
+              );
+              response = resilient.response;
+            } else if (hasResilience) {
+              const resilient = await this.providerManager.chatWithResilience(
+                {
+                  model: activeNow.config.model,
+                  messages,
+                  temperature: 0.3,
+                  stream: false,
+                },
+                {
+                  requireTools: false,
+                  signal: runController.signal,
+                  onHeal: (ev) => {
+                    emit(`\n> **[Model Auto-Heal]** \`${ev.previousModel}\` -> \`${ev.newProviderId}/${ev.newModel}\` (${ev.failureKind})\n\n`);
+                  },
+                }
+              );
+              response = resilient.response;
+            } else {
+              response = await activeNow.chat({
+                model: activeNow.config.model,
+                messages,
+                temperature: 0.3,
+                stream: false,
+                signal: runController.signal,
+              });
+            }
+          } catch (err: unknown) {
+            closeReasoningBlock();
+            if (runController.signal.aborted) {
+              aborted = true;
+              break;
+            }
             throw err;
           }
         }
-      }
 
-      if (!response) {
-        if (!fallbackPromptAppended && messages[0] && messages[0].role === 'system') {
-          messages[0].content += `\n\nAvailable Tools:\n${JSON.stringify(tools, null, 2)}\nTo call a tool, reply with JSON: {"tool_calls":[{"function":{"name":"tool_name","arguments":"{...}"}}]}`;
-          fallbackPromptAppended = true;
+        closeReasoningBlock();
+        if (runController.signal.aborted || !response) {
+          aborted = runController.signal.aborted;
+          break;
         }
 
-        const activeNow = this.providerManager.getActiveProvider() || provider;
-        if (hasResilience) {
-          const resilient = await this.providerManager.chatWithResilience(
-            {
-              model: activeNow.config.model,
-              messages,
-              temperature: 0.3,
-              stream: false,
-            },
-            {
-              requireTools: false,
-              onHeal: (ev) => {
-                emit(`\n> **[Model Auto-Heal]** \`${ev.previousModel}\` -> \`${ev.newProviderId}/${ev.newModel}\` (${ev.failureKind})\n\n`);
-              },
+        const choice = response.choices[0];
+        if (!choice) {
+          this.log('No choice returned from LLM');
+          break;
+        }
+
+        const assistantMessage = choice.message;
+        messages.push(assistantMessage);
+
+        let toolCalls = assistantMessage.tool_calls;
+        if (!toolCalls || toolCalls.length === 0) {
+          if (typeof assistantMessage.content === 'string') {
+            const extracted = this.extractToolCallsFromText(assistantMessage.content);
+            if (extracted.length > 0) {
+              toolCalls = extracted as any;
+              this.log(`Extracted ${extracted.length} tool call(s) from text response`);
             }
-          );
-          response = resilient.response;
-        } else {
-          response = await activeNow.chat({
-            model: activeNow.config.model,
-            messages,
-            temperature: 0.3,
-            stream: false,
-          });
-        }
-      }
-
-      const choice = response.choices[0];
-      if (!choice) {
-        this.log('No choice returned from LLM');
-        break;
-      }
-
-      const assistantMessage = choice.message;
-
-      // Add assistant response to history
-      messages.push(assistantMessage);
-
-      // Check if there are tool calls (native or extracted from text JSON fallback)
-      let toolCalls = assistantMessage.tool_calls;
-      if (!toolCalls || toolCalls.length === 0) {
-        if (typeof assistantMessage.content === 'string') {
-          const extracted = this.extractToolCallsFromText(assistantMessage.content);
-          if (extracted.length > 0) {
-            toolCalls = extracted as any;
-            this.log(`Extracted ${extracted.length} tool call(s) from text response`);
           }
         }
-      }
 
-      if (toolCalls && toolCalls.length > 0) {
-        emit(`\n*Executing ${toolCalls.length} tool(s)...*\n\n`);
+        if (toolCalls && toolCalls.length > 0) {
+          emit(`\n*Executing ${toolCalls.length} tool(s)...*\n\n`);
 
-        for (const toolCall of toolCalls) {
-          const toolName = toolCall.function.name;
-          let toolArgs: Record<string, unknown> = {};
+          const prepared: ParsedToolCallEntry[] = toolCalls.map((toolCall) => {
+            const toolName = toolCall.function.name;
+            let toolArgs: Record<string, unknown> = {};
+            try {
+              toolArgs = JSON.parse(toolCall.function.arguments);
+            } catch {
+              toolArgs = { raw: toolCall.function.arguments };
+            }
 
-          try {
-            toolArgs = JSON.parse(toolCall.function.arguments);
-          } catch {
-            toolArgs = { raw: toolCall.function.arguments };
-          }
-
-          // Safety / Human-in-the-Loop: evaluate RiskLevel against active AgentMode & ApprovalPolicy
-          const riskLevel =
-            typeof (this.toolRegistry as any).getToolRiskLevel === 'function'
-              ? this.toolRegistry.getToolRiskLevel(toolName)
-              : getBuiltInToolRiskLevel(toolName);
-          const policyEval = evaluateToolPolicy(
-            toolName,
-            riskLevel,
-            approvalPolicy,
-            alwaysApproveReadOnly,
-            mode
-          );
-
-          if (!policyEval.allowed) {
-            const blockedMsg = `[Policy Blocked] ${policyEval.blockReason || `Tool "${toolName}" is not permitted in ${mode} mode.`}`;
-            messages.push({
-              role: 'tool',
-              content: blockedMsg,
-              tool_call_id: toolCall.id,
-            });
-            toolCallLog.push({ name: toolName, args: toolArgs, result: blockedMsg });
-            emit(`> *${blockedMsg}*\n\n`);
-            continue;
-          }
-
-          if (policyEval.requiresApproval) {
-            const { diff, summary } = await this.buildDiffPreview(toolName, toolArgs);
-            const approvalReq: ToolApprovalRequest = {
-              id: `appr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            const riskLevel =
+              typeof (this.toolRegistry as any).getToolRiskLevel === 'function'
+                ? this.toolRegistry.getToolRiskLevel(toolName)
+                : getBuiltInToolRiskLevel(toolName);
+            const policyEval = evaluateToolPolicy(
               toolName,
               riskLevel,
-              args: toolArgs,
-              filePath:
-                typeof toolArgs.path === 'string'
-                  ? toolArgs.path
-                  : typeof toolArgs.destinationPath === 'string'
-                  ? toolArgs.destinationPath
-                  : typeof toolArgs.sourcePath === 'string'
-                  ? toolArgs.sourcePath
-                  : undefined,
-              diff,
-              summary,
+              approvalPolicy,
+              alwaysApproveReadOnly,
+              mode
+            );
+
+            return {
+              toolCall,
+              toolName,
+              toolArgs,
+              riskLevel,
+              allowed: policyEval.allowed,
+              requiresApproval: policyEval.requiresApproval,
+              blockReason: policyEval.blockReason,
             };
+          });
 
-            let decision: ToolApprovalDecision;
-            if (options?.onToolApproval) {
-              decision = await options.onToolApproval(approvalReq);
-            } else {
-              decision = await this.confirmActionWithDiff(approvalReq);
-            }
+          // Process contiguous batches: parallelize consecutive read-only unprompted calls,
+          // run blocked / approval-gated / mutating calls sequentially.
+          let idx = 0;
+          let abortedByApproval = false;
 
-            if (decision.action === 'abort') {
-              const abortMsg = `Agent execution aborted by user on tool "${toolName}".${decision.reason ? ` Reason: ${decision.reason}` : ''}`;
-              emit(`\n**${abortMsg}**\n\n`);
-              finalResponse += `\n\n${abortMsg}`;
+          while (idx < prepared.length) {
+            if (runController.signal.aborted || token?.isCancellationRequested) {
+              aborted = true;
               break;
             }
 
-            if (decision.action === 'skip') {
-              const skipMsg = `[Tool Skipped by User] Tool "${toolName}" was declined.${decision.reason ? ` Reason: ${decision.reason}` : ''} Please propose an alternative approach or proceed with remaining tasks.`;
+            const item = prepared[idx];
+            const canBatchRead =
+              enableParallelReads &&
+              item.allowed &&
+              !item.requiresApproval &&
+              item.riskLevel === 'read';
+
+            if (canBatchRead) {
+              const batch: ParsedToolCallEntry[] = [];
+              while (
+                idx < prepared.length &&
+                batch.length < PARALLEL_READ_CONCURRENCY &&
+                prepared[idx].allowed &&
+                !prepared[idx].requiresApproval &&
+                prepared[idx].riskLevel === 'read'
+              ) {
+                batch.push(prepared[idx]);
+                idx++;
+              }
+
+              if (batch.length > 1) {
+                for (const b of batch) {
+                  emit(`> \`${b.toolName}\`(${this.summarizeArgs(b.toolArgs)}) *[parallel read]*\n`);
+                }
+
+                const results = await Promise.all(
+                  batch.map((b) =>
+                    this.toolRegistry.executeTool(b.toolName, b.toolArgs, stream, options)
+                  )
+                );
+
+                for (let bi = 0; bi < batch.length; bi++) {
+                  const b = batch[bi];
+                  this.recordToolOutcome(
+                    b.toolCall.id,
+                    b.toolName,
+                    b.toolArgs,
+                    results[bi],
+                    maxToolOutputChars,
+                    messages,
+                    toolCallLog,
+                    emit
+                  );
+                }
+                continue;
+              } else {
+                const single = batch[0];
+                emit(`> \`${single.toolName}\`(${this.summarizeArgs(single.toolArgs)})\n`);
+                const result = await this.toolRegistry.executeTool(
+                  single.toolName,
+                  single.toolArgs,
+                  stream,
+                  options
+                );
+                this.recordToolOutcome(
+                  single.toolCall.id,
+                  single.toolName,
+                  single.toolArgs,
+                  result,
+                  maxToolOutputChars,
+                  messages,
+                  toolCallLog,
+                  emit
+                );
+                continue;
+              }
+            }
+
+            idx++;
+
+            if (!item.allowed) {
+              const blockedMsg = `[Policy Blocked] ${item.blockReason || `Tool "${item.toolName}" is not permitted in ${mode} mode.`}`;
               messages.push({
                 role: 'tool',
-                content: skipMsg,
-                tool_call_id: toolCall.id,
+                content: blockedMsg,
+                tool_call_id: item.toolCall.id,
               });
-              toolCallLog.push({ name: toolName, args: toolArgs, result: skipMsg });
-              emit(`> *Tool \`${toolName}\` declined by user.*\n\n`);
+              toolCallLog.push({ name: item.toolName, args: item.toolArgs, result: blockedMsg });
+              emit(`> *${blockedMsg}*\n\n`);
               continue;
             }
+
+            if (item.requiresApproval) {
+              const { diff, summary } = await this.buildDiffPreview(item.toolName, item.toolArgs);
+              const approvalReq: ToolApprovalRequest = {
+                id: `appr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+                toolName: item.toolName,
+                riskLevel: item.riskLevel,
+                args: item.toolArgs,
+                filePath:
+                  typeof item.toolArgs.path === 'string'
+                    ? item.toolArgs.path
+                    : typeof item.toolArgs.destinationPath === 'string'
+                    ? item.toolArgs.destinationPath
+                    : typeof item.toolArgs.sourcePath === 'string'
+                    ? item.toolArgs.sourcePath
+                    : undefined,
+                diff,
+                summary,
+              };
+
+              let decision: ToolApprovalDecision;
+              if (options?.onToolApproval) {
+                decision = await options.onToolApproval(approvalReq);
+              } else {
+                decision = await this.confirmActionWithDiff(approvalReq);
+              }
+
+              if (decision.action === 'abort' || runController.signal.aborted) {
+                const abortReason =
+                  decision.action === 'abort' && decision.reason
+                    ? decision.reason
+                    : runController.signal.aborted
+                    ? 'Stopped by user'
+                    : '';
+                const abortMsg = `Agent execution aborted by user on tool "${item.toolName}".${abortReason ? ` Reason: ${abortReason}` : ''}`;
+                emit(`\n**${abortMsg}**\n\n`);
+                finalResponse += `\n\n${abortMsg}`;
+                abortedByApproval = true;
+                aborted = true;
+                break;
+              }
+
+              if (decision.action === 'skip') {
+                const skipMsg = `[Tool Skipped by User] Tool "${item.toolName}" was declined.${decision.reason ? ` Reason: ${decision.reason}` : ''} Please propose an alternative approach or proceed with remaining tasks.`;
+                messages.push({
+                  role: 'tool',
+                  content: skipMsg,
+                  tool_call_id: item.toolCall.id,
+                });
+                toolCallLog.push({ name: item.toolName, args: item.toolArgs, result: skipMsg });
+                emit(`> *Tool \`${item.toolName}\` declined by user.*\n\n`);
+                continue;
+              }
+            }
+
+            emit(`> \`${item.toolName}\`(${this.summarizeArgs(item.toolArgs)})\n`);
+            const result = await this.toolRegistry.executeTool(
+              item.toolName,
+              item.toolArgs,
+              stream,
+              options
+            );
+            this.recordToolOutcome(
+              item.toolCall.id,
+              item.toolName,
+              item.toolArgs,
+              result,
+              maxToolOutputChars,
+              messages,
+              toolCallLog,
+              emit
+            );
           }
 
-          // Execute the tool
-          emit(`> \`${toolName}\`(${this.summarizeArgs(toolArgs)})\n`);
-
-          const result = await this.toolRegistry.executeTool(toolName, toolArgs, stream, options);
-
-          const isErrorResult = result.startsWith('Error') || result.includes('SyntaxError') || result.includes('TS2339');
-
-          // Self-Correction Harness: inject reflection guidance on error
-          const formattedResult = isErrorResult
-            ? `[Self-Correction Harness Notice: Tool execution failed]\n${result}\n\nPlease analyze the root cause of this error, review your file context or parameters, and call the appropriate tool to fix the issue.`
-            : result;
-
-          // Add tool result to conversation
-          messages.push({
-            role: 'tool',
-            content: formattedResult,
-            tool_call_id: toolCall.id,
-          });
-
-          toolCallLog.push({ name: toolName, args: toolArgs, result });
-
-          // Show result
-          if (isErrorResult) {
-            emit(`> **Error:** ${result.length > 200 ? result.substring(0, 200) + '...' : result}\n> *Self-Correction Harness activated. Retrying with diagnostic reflection...*\n\n`);
-          } else {
-            const preview = result.length > 200 ? result.substring(0, 200) + '...' : result;
-            emit(`> ${preview}\n\n`);
+          if (abortedByApproval || aborted) {
+            break;
           }
+
+          continue;
         }
 
-        // Continue the loop — LLM needs to process tool results
-        continue;
+        // No tool calls — final answer for this turn
+        finalResponse = typeof assistantMessage.content === 'string'
+          ? assistantMessage.content
+          : '';
+        completedWithFinalAnswer = true;
+
+        if (finalResponse && !streamedTextThisTurn) {
+          emit(finalResponse);
+        }
+
+        break;
       }
 
-      // No tool calls — this is the final response
-      finalResponse = typeof assistantMessage.content === 'string'
-        ? assistantMessage.content
-        : '';
+      if (aborted) {
+        const stopNotice = '\n\n*[Execução interrompida pelo usuário]*';
+        if (!finalResponse.includes('aborted by user')) {
+          emit(stopNotice);
+          finalResponse = finalResponse ? `${finalResponse}${stopNotice}` : stopNotice.trim();
+        }
+      } else {
+        if (!finalResponse && toolCallLog.length > 0) {
+          finalResponse = `Execution complete. ${toolCallLog.length} action(s) performed successfully:\n` +
+            toolCallLog.map((t) => `- \`${t.name}\`: ${t.result.length > 100 ? t.result.substring(0, 100) + '...' : t.result}`).join('\n');
+        }
 
-      if (finalResponse) {
-        emit(finalResponse);
+        if (!completedWithFinalAnswer && iterations >= maxIterations) {
+          const limitMsg = `\n\nAgent reached maximum iterations (${maxIterations}). Stopping.`;
+          finalResponse += limitMsg;
+          emit(limitMsg);
+        }
       }
 
-      break;
-    }
+      this.log(`Agent completed: ${iterations} iterations, ${toolCallLog.length} tool calls (aborted=${aborted}, compactions=${compactions})`);
 
-    if (!finalResponse && toolCallLog.length > 0) {
-      finalResponse = `Execution complete. ${toolCallLog.length} action(s) performed successfully:\n` +
-        toolCallLog.map((t) => `- \`${t.name}\`: ${t.result.length > 100 ? t.result.substring(0, 100) + '...' : t.result}`).join('\n');
-    }
-
-    if (iterations >= MAX_ITERATIONS) {
-      const limitMsg = `\n\nAgent reached maximum iterations (${MAX_ITERATIONS}). Stopping.`;
-      finalResponse += limitMsg;
-      emit(limitMsg);
-    }
-
-    this.log(`Agent completed: ${iterations} iterations, ${toolCallLog.length} tool calls`);
-
-    return {
-      response: finalResponse,
-      toolCalls: toolCallLog,
-      iterations,
-      checkpointId,
-    };
-  } finally {
-    if (checkpointId && this.checkpointManager) {
-      this.checkpointManager.completeCheckpoint(checkpointId);
+      return {
+        response: finalResponse,
+        toolCalls: toolCallLog,
+        iterations,
+        checkpointId,
+        ...(aborted ? { aborted: true } : {}),
+        ...(compactions > 0 ? { compactions } : {}),
+      };
+    } finally {
+      for (const cleanup of cleanupFns) {
+        cleanup();
+      }
+      if (checkpointId && this.checkpointManager) {
+        this.checkpointManager.completeCheckpoint(checkpointId);
+      }
     }
   }
-}
 
   // ─── Private ──────────────────────────────────────────────────────────────
+
+  private recordToolOutcome(
+    toolCallId: string,
+    toolName: string,
+    toolArgs: Record<string, unknown>,
+    result: string,
+    maxToolOutputChars: number,
+    messages: ChatMessage[],
+    toolCallLog: AgentResult['toolCalls'],
+    emit: (text: string) => void
+  ): void {
+    const isErrorResult =
+      result.startsWith('Error') ||
+      result.includes('SyntaxError') ||
+      result.includes('TS2339');
+
+    const { text: boundedOutput } = truncateToolOutput(result, maxToolOutputChars);
+
+    const formattedResult = isErrorResult
+      ? `[Self-Correction Harness Notice: Tool execution failed]\n${boundedOutput}\n\nPlease analyze the root cause of this error, review your file context or parameters, and call the appropriate tool to fix the issue.`
+      : boundedOutput;
+
+    messages.push({
+      role: 'tool',
+      content: formattedResult,
+      tool_call_id: toolCallId,
+    });
+
+    toolCallLog.push({ name: toolName, args: toolArgs, result });
+
+    if (isErrorResult) {
+      emit(`> **Error:** ${result.length > 200 ? result.substring(0, 200) + '...' : result}\n> *Self-Correction Harness activated. Retrying with diagnostic reflection...*\n\n`);
+    } else {
+      const preview = result.length > 200 ? result.substring(0, 200) + '...' : result;
+      emit(`> ${preview}\n\n`);
+    }
+  }
 
   public isMutatingTool(toolName: string): boolean {
     if (typeof (this.toolRegistry as any).getToolRiskLevel === 'function') {
@@ -596,79 +897,7 @@ export class AgentEngine implements vscode.Disposable {
   private extractToolCallsFromText(
     content: string
   ): Array<{ id: string; function: { name: string; arguments: string } }> {
-    if (!content || typeof content !== 'string') {
-      return [];
-    }
-
-    try {
-      // 1. Check for standard {"tool_calls": [...]}
-      const toolCallsMatch = content.match(/\{\s*"tool_calls"\s*:\s*\[[\s\S]*?\]\s*\}/);
-      if (toolCallsMatch) {
-        const parsed = JSON.parse(toolCallsMatch[0]);
-        if (Array.isArray(parsed.tool_calls) && parsed.tool_calls.length > 0) {
-          return parsed.tool_calls.map((tc: any, i: number) => ({
-            id: tc.id || `call_extracted_${Date.now()}_${i}`,
-            function: {
-              name: tc.function?.name || tc.name,
-              arguments:
-                typeof tc.function?.arguments === 'string'
-                  ? tc.function.arguments
-                  : JSON.stringify(tc.function?.arguments || tc.args || {}),
-            },
-          }));
-        }
-      }
-
-      // 2. Check for json block ```json ... ``` with tool_calls or function calls
-      const jsonBlockMatch = content.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-      if (jsonBlockMatch) {
-        const parsed = JSON.parse(jsonBlockMatch[1]);
-        if (parsed.tool_calls && Array.isArray(parsed.tool_calls)) {
-          return parsed.tool_calls.map((tc: any, i: number) => ({
-            id: tc.id || `call_extracted_${Date.now()}_${i}`,
-            function: {
-              name: tc.function?.name || tc.name,
-              arguments:
-                typeof tc.function?.arguments === 'string'
-                  ? tc.function.arguments
-                  : JSON.stringify(tc.function?.arguments || tc.args || {}),
-            },
-          }));
-        }
-        if (parsed.function && parsed.function.name) {
-          return [
-            {
-              id: `call_extracted_${Date.now()}_0`,
-              function: {
-                name: parsed.function.name,
-                arguments:
-                  typeof parsed.function.arguments === 'string'
-                    ? parsed.function.arguments
-                    : JSON.stringify(parsed.function.arguments || {}),
-              },
-            },
-          ];
-        }
-        if (parsed.name && (parsed.arguments || parsed.args)) {
-          return [
-            {
-              id: `call_extracted_${Date.now()}_0`,
-              function: {
-                name: parsed.name,
-                arguments:
-                  typeof (parsed.arguments || parsed.args) === 'string'
-                    ? parsed.arguments || parsed.args
-                    : JSON.stringify(parsed.arguments || parsed.args || {}),
-              },
-            },
-          ];
-        }
-      }
-    } catch {
-      // Ignore JSON parse errors in free-form text
-    }
-
-    return [];
+    return parseToolCallsFromText(content);
   }
 
   private summarizeArgs(args: Record<string, unknown>): string {
