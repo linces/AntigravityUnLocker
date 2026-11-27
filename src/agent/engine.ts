@@ -250,7 +250,11 @@ export class AgentEngine implements vscode.Disposable {
           if (approvalPolicy === 'always') {
             requiresApproval = false;
           } else if (approvalPolicy === 'auto-edit') {
-            requiresApproval = toolName === 'ag_runCommand';
+            requiresApproval = [
+              'ag_runCommand',
+              'ag_startBackgroundCommand',
+              'ag_deleteFile',
+            ].includes(toolName);
           } else {
             // 'interactive'
             if (isMutating) {
@@ -266,7 +270,14 @@ export class AgentEngine implements vscode.Disposable {
               id: `appr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
               toolName,
               args: toolArgs,
-              filePath: typeof toolArgs.path === 'string' ? toolArgs.path : undefined,
+              filePath:
+                typeof toolArgs.path === 'string'
+                  ? toolArgs.path
+                  : typeof toolArgs.destinationPath === 'string'
+                  ? toolArgs.destinationPath
+                  : typeof toolArgs.sourcePath === 'string'
+                  ? toolArgs.sourcePath
+                  : undefined,
               diff,
               summary,
             };
@@ -377,7 +388,13 @@ export class AgentEngine implements vscode.Disposable {
       'ag_writeFile',
       'ag_replaceInFile',
       'ag_multiReplaceInFile',
+      'ag_createDirectory',
+      'ag_deleteFile',
+      'ag_moveFile',
+      'ag_copyFile',
       'ag_runCommand',
+      'ag_startBackgroundCommand',
+      'ag_stopBackgroundCommand',
     ].includes(toolName);
   }
 
@@ -453,10 +470,55 @@ export class AgentEngine implements vscode.Disposable {
       return { summary: `Write to file "${filePath}"` };
     }
 
+    if (toolName === 'ag_deleteFile' && filePath) {
+      const preview = await this.toolRegistry.fileTools.previewDeleteFile(filePath);
+      if ('original' in preview && !preview.isDirectory) {
+        return {
+          diff: {
+            filePath,
+            originalContent: preview.original,
+            proposedContent: preview.proposed,
+          },
+          summary: `Delete file "${filePath}"`,
+        };
+      }
+      const rec = Boolean(args.recursive);
+      return {
+        summary: `Delete ${preview && 'isDirectory' in preview && preview.isDirectory ? 'directory' : 'target'} "${filePath}"${rec ? ' (recursive)' : ''}`,
+      };
+    }
+
+    if (toolName === 'ag_createDirectory' && filePath) {
+      return { summary: `Create directory "${filePath}"` };
+    }
+
+    if (toolName === 'ag_moveFile') {
+      const src = typeof args.sourcePath === 'string' ? args.sourcePath : '';
+      const dst = typeof args.destinationPath === 'string' ? args.destinationPath : '';
+      return { summary: `Move "${src}" -> "${dst}"` };
+    }
+
+    if (toolName === 'ag_copyFile') {
+      const src = typeof args.sourcePath === 'string' ? args.sourcePath : '';
+      const dst = typeof args.destinationPath === 'string' ? args.destinationPath : '';
+      return { summary: `Copy "${src}" -> "${dst}"` };
+    }
+
     if (toolName === 'ag_runCommand') {
       const cmd = typeof args.command === 'string' ? args.command : '';
       const cwd = typeof args.cwd === 'string' ? ` in ${args.cwd}` : '';
       return { summary: `Run terminal command: \`${cmd}\`${cwd}` };
+    }
+
+    if (toolName === 'ag_startBackgroundCommand') {
+      const cmd = typeof args.command === 'string' ? args.command : '';
+      const cwd = typeof args.cwd === 'string' ? ` in ${args.cwd}` : '';
+      return { summary: `Start background process: \`${cmd}\`${cwd}` };
+    }
+
+    if (toolName === 'ag_stopBackgroundCommand') {
+      const pid = typeof args.processId === 'string' ? args.processId : '';
+      return { summary: `Stop background process "${pid}"` };
     }
 
     return { summary: `Execute ${toolName}` };

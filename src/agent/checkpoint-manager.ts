@@ -8,6 +8,26 @@
 
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { normalizeForComparison, resolveWorkspacePath } from '../tools/workspace-path';
+
+const CHECKPOINT_FILENAME = 'checkpoints.json';
+const MAX_SNAPSHOT_PERSIST_BYTES = 2 * 1024 * 1024; // 2MB per file snapshot
+const MAX_TOTAL_PERSIST_BYTES = 10 * 1024 * 1024; // 10MB total manifest size
+
+interface SerializedCheckpoint {
+  id: string;
+  label: string;
+  timestamp: number;
+  status: 'active' | 'completed' | 'reverted';
+  source: 'agent' | 'user';
+  restoredAt?: number;
+  files: CheckpointFileSnapshot[];
+}
+
+interface PersistedCheckpointManifest {
+  version: number;
+  checkpoints: SerializedCheckpoint[];
+}
 
 export interface CheckpointFileSnapshot {
   filePath: string;
@@ -58,11 +78,63 @@ export class CheckpointManager implements vscode.Disposable {
   private readonly maxCheckpoints = 20;
   private _onDidChangeCheckpoints = new vscode.EventEmitter<void>();
   public readonly onDidChangeCheckpoints = this._onDidChangeCheckpoints.event;
+  private persistChain: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly outputChannel?: vscode.OutputChannel,
     private readonly storageUri?: vscode.Uri
   ) {}
+
+  /**
+   * Load persisted checkpoints from extension storageUri (if configured).
+   */
+  public async initialize(): Promise<void> {
+    if (!this.storageUri) {
+      return;
+    }
+
+    const manifestUri = vscode.Uri.joinPath(this.storageUri, CHECKPOINT_FILENAME);
+    try {
+      const raw = await vscode.workspace.fs.readFile(manifestUri);
+      const parsed = JSON.parse(new TextDecoder().decode(raw)) as PersistedCheckpointManifest;
+      if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.checkpoints)) {
+        return;
+      }
+
+      this.checkpoints.clear();
+      this.activeCheckpointId = undefined;
+
+      for (const item of parsed.checkpoints.slice(-this.maxCheckpoints)) {
+        if (!item || typeof item.id !== 'string' || !Array.isArray(item.files)) {
+          continue;
+        }
+        const filesMap = new Map<string, CheckpointFileSnapshot>();
+        for (const snap of item.files) {
+          if (snap && typeof snap.filePath === 'string') {
+            filesMap.set(snap.filePath, snap);
+          }
+        }
+        // Any orphaned 'active' checkpoint from a prior session becomes 'completed'
+        const status = item.status === 'active' ? 'completed' : item.status;
+        this.checkpoints.set(item.id, {
+          id: item.id,
+          label: item.label || 'Restored Checkpoint',
+          timestamp: item.timestamp || Date.now(),
+          files: filesMap,
+          status: status || 'completed',
+          source: item.source || 'agent',
+          restoredAt: item.restoredAt,
+        });
+      }
+
+      if (this.checkpoints.size > 0) {
+        this.log(`Loaded ${this.checkpoints.size} persisted checkpoint(s) from disk.`);
+        this._onDidChangeCheckpoints.fire();
+      }
+    } catch {
+      // No persisted checkpoints yet or unreadable manifest
+    }
+  }
 
   private log(message: string): void {
     if (this.outputChannel) {
@@ -83,7 +155,8 @@ export class CheckpointManager implements vscode.Disposable {
     for (const folder of wf) {
       const rootPath = folder.uri.path.replace(/\\/g, '/');
       if (cleanPath.startsWith(rootPath + '/')) {
-        return cleanPath.slice(rootPath.length + 1);
+        const sub = cleanPath.slice(rootPath.length + 1);
+        return wf.length > 1 ? `${folder.name}/${sub}` : sub;
       }
     }
     return cleanPath;
@@ -94,31 +167,12 @@ export class CheckpointManager implements vscode.Disposable {
    * Rejects any path that traverses or points outside active workspace roots.
    */
   public resolveUri(filePath: string): vscode.Uri | undefined {
-    const wf = vscode.workspace.workspaceFolders;
-    if (!wf || wf.length === 0) {
+    const resolved = resolveWorkspacePath(filePath);
+    if (!resolved) {
+      this.log(`Path traversal attempt blocked or missing workspace: "${filePath}"`);
       return undefined;
     }
-
-    const clean = filePath.replace(/\\/g, '/').trim();
-    if (!clean) {
-      return undefined;
-    }
-
-    const isAbs = path.posix.isAbsolute(clean) || /^[a-zA-Z]:\//.test(clean);
-
-    for (const folder of wf) {
-      const rootPath = path.posix.normalize(folder.uri.fsPath.replace(/\\/g, '/')).toLowerCase().replace(/\/$/, '');
-      const candidate = isAbs
-        ? vscode.Uri.file(clean)
-        : vscode.Uri.joinPath(folder.uri, clean.replace(/^\/+/, ''));
-      const targetPath = path.posix.normalize(candidate.fsPath.replace(/\\/g, '/')).toLowerCase();
-      if (targetPath === rootPath || targetPath.startsWith(rootPath + '/')) {
-        return candidate;
-      }
-    }
-
-    this.log(`Path traversal attempt blocked: "${filePath}" resolves outside workspace`);
-    return undefined;
+    return resolved.uri;
   }
 
   /**
@@ -154,6 +208,7 @@ export class CheckpointManager implements vscode.Disposable {
     this.checkpoints.set(id, checkpoint);
     this.activeCheckpointId = id;
     this.log(`Created active checkpoint: ${id} ("${label}")`);
+    this.schedulePersist();
     this._onDidChangeCheckpoints.fire();
     return checkpoint;
   }
@@ -174,6 +229,7 @@ export class CheckpointManager implements vscode.Disposable {
         this.activeCheckpointId = undefined;
       }
       this.log(`Completed checkpoint: ${targetId} (${ckpt.files.size} files snapshotted)`);
+      this.schedulePersist();
       this._onDidChangeCheckpoints.fire();
     }
   }
@@ -244,6 +300,7 @@ export class CheckpointManager implements vscode.Disposable {
       this.log(`Captured new file target snapshot: ${norm} (does not exist on disk)`);
     }
 
+    this.schedulePersist();
     this._onDidChangeCheckpoints.fire();
   }
 
@@ -270,14 +327,27 @@ export class CheckpointManager implements vscode.Disposable {
     const errors: Array<{ filePath: string; error: string }> = [];
 
     for (const [normPath, snapshot] of target.files.entries()) {
-      const uri = this.resolveUri(normPath);
-      if (!uri) {
+      const resolved = resolveWorkspacePath(normPath);
+      if (!resolved) {
         errors.push({ filePath: normPath, error: 'Could not resolve workspace URI.' });
         continue;
       }
+      const uri = resolved.uri;
 
       try {
         if (snapshot.existedBefore && snapshot.originalContent !== null) {
+          // Recreate parent folder if a deleted directory needs restoration
+          const parentPosix = path.posix.dirname(uri.fsPath.replace(/\\/g, '/'));
+          const rootNorm = normalizeForComparison(resolved.folder.uri.fsPath);
+          const parentNorm = normalizeForComparison(parentPosix);
+          if (parentNorm !== rootNorm && parentNorm.startsWith(rootNorm + '/')) {
+            try {
+              await vscode.workspace.fs.createDirectory(vscode.Uri.file(parentPosix));
+            } catch {
+              // Parent already exists
+            }
+          }
+
           // Restore original file content
           const encoder = new TextEncoder();
           await vscode.workspace.fs.writeFile(uri, encoder.encode(snapshot.originalContent));
@@ -313,6 +383,7 @@ export class CheckpointManager implements vscode.Disposable {
     }
 
     this.log(`Rollback completed for ${target.id}: ${restoredFiles.length} restored, ${deletedFiles.length} deleted, ${errors.length} errors.`);
+    this.schedulePersist();
     this._onDidChangeCheckpoints.fire();
 
     return {
@@ -415,6 +486,7 @@ export class CheckpointManager implements vscode.Disposable {
       this.activeCheckpointId = undefined;
     }
     if (existed) {
+      this.schedulePersist();
       this._onDidChangeCheckpoints.fire();
     }
     return existed;
@@ -426,11 +498,83 @@ export class CheckpointManager implements vscode.Disposable {
   public clearAll(): void {
     this.checkpoints.clear();
     this.activeCheckpointId = undefined;
+    this.schedulePersist();
     this._onDidChangeCheckpoints.fire();
   }
 
+  /**
+   * Flush pending disk persistence operations.
+   */
+  public async flush(): Promise<void> {
+    if (!this.storageUri) {
+      return;
+    }
+    this.persistChain = this.persistChain.then(() => this.persistToDisk());
+    await this.persistChain;
+  }
+
+  private schedulePersist(): void {
+    if (!this.storageUri) {
+      return;
+    }
+    this.persistChain = this.persistChain.then(() => this.persistToDisk());
+  }
+
+  private async persistToDisk(): Promise<void> {
+    if (!this.storageUri) {
+      return;
+    }
+
+    try {
+      await vscode.workspace.fs.createDirectory(this.storageUri);
+      const serialized: SerializedCheckpoint[] = [];
+      let totalBytes = 0;
+
+      const all = Array.from(this.checkpoints.values()).reverse();
+      for (const ckpt of all) {
+        const files: CheckpointFileSnapshot[] = [];
+        for (const snap of ckpt.files.values()) {
+          const contentLen = snap.originalContent ? snap.originalContent.length : 0;
+          if (contentLen > MAX_SNAPSHOT_PERSIST_BYTES) {
+            continue;
+          }
+          if (totalBytes + contentLen > MAX_TOTAL_PERSIST_BYTES) {
+            continue;
+          }
+          totalBytes += contentLen;
+          files.push(snap);
+        }
+        serialized.push({
+          id: ckpt.id,
+          label: ckpt.label,
+          timestamp: ckpt.timestamp,
+          status: ckpt.status,
+          source: ckpt.source,
+          restoredAt: ckpt.restoredAt,
+          files,
+        });
+      }
+
+      serialized.reverse();
+      const manifest: PersistedCheckpointManifest = {
+        version: 1,
+        checkpoints: serialized,
+      };
+      const manifestUri = vscode.Uri.joinPath(this.storageUri, CHECKPOINT_FILENAME);
+      await vscode.workspace.fs.writeFile(
+        manifestUri,
+        new TextEncoder().encode(JSON.stringify(manifest))
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.log(`Failed to persist checkpoints to disk: ${msg}`);
+    }
+  }
+
   public dispose(): void {
-    this.clearAll();
+    // Clear in-memory map only so persisted checkpoints remain available across restarts
+    this.checkpoints.clear();
+    this.activeCheckpointId = undefined;
     this._onDidChangeCheckpoints.dispose();
   }
 }

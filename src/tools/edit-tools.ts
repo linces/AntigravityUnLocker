@@ -6,8 +6,8 @@
  */
 
 import * as vscode from 'vscode';
-import * as path from 'path';
 import type { CheckpointManager } from '../agent/checkpoint-manager';
+import { resolveWorkspacePath } from './workspace-path';
 
 export interface ReplacementChunk {
   targetContent: string;
@@ -190,24 +190,12 @@ export class EditTools {
   // ─── Private ──────────────────────────────────────────────────────────────
 
   private resolveUri(filePath: string): vscode.Uri | undefined {
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (!workspaceFolders || workspaceFolders.length === 0) {
+    const resolved = resolveWorkspacePath(filePath);
+    if (!resolved) {
+      this.log(`Path resolution blocked or missing workspace for "${filePath}"`);
       return undefined;
     }
-
-    const workspaceRoot = workspaceFolders[0].uri;
-    const cleanPath = filePath.replace(/^[/\\]+/, '');
-    const uri = vscode.Uri.joinPath(workspaceRoot, cleanPath);
-
-    // Confinement check: ensure the resolved path stays within workspaceRoot
-    const rootPath = path.posix.normalize(workspaceRoot.fsPath.replace(/\\/g, '/')).toLowerCase().replace(/\/$/, '');
-    const targetPath = path.posix.normalize(uri.fsPath.replace(/\\/g, '/')).toLowerCase();
-    if (targetPath !== rootPath && !targetPath.startsWith(rootPath + '/')) {
-      this.log(`Path traversal attempt blocked: "${filePath}" resolves outside workspace`);
-      return undefined;
-    }
-
-    return uri;
+    return resolved.uri;
   }
 
   private log(message: string): void {

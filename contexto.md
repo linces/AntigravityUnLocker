@@ -37,6 +37,6 @@ O **AG Universal AI** opera como uma engine unificada e assistente de IA multi-p
 
 ---
 
-**Versão:** 0.14.0 | **Última Revisão:** 2026-11-27 17:45:00
+**Versão:** 0.15.0 | **Última Revisão:** 2026-11-27 18:10:00
 
 

@@ -4,8 +4,8 @@
   <img src="https://img.shields.io/badge/Status-Active-brightgreen?style=for-the-badge&logo=github" alt="Status" />
   <img src="https://img.shields.io/badge/Platform-VS%20Code%20%7C%20Antigravity%20IDE-blue?style=for-the-badge&logo=visualstudiocode" alt="Platform" />
   <img src="https://img.shields.io/badge/Providers-14-purple?style=for-the-badge&logo=openai" alt="Providers" />
-  <img src="https://img.shields.io/badge/Tests-102%20passing-brightgreen?style=for-the-badge&logo=mocha" alt="Tests" />
-  <img src="https://img.shields.io/badge/Version-0.14.0-green?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/Tests-111%20passing-brightgreen?style=for-the-badge&logo=mocha" alt="Tests" />
+  <img src="https://img.shields.io/badge/Version-0.15.0-green?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/License-MIT-brightgreen?style=for-the-badge&logo=opensourceinitiative" alt="License" />
 </p>
 
@@ -187,6 +187,13 @@ Para consumo direto pelo AG Universal AI sem necessidade de daemons intermediár
 - **Auto-Heal + Retry Transparente**: Chat, Stream, Agent Engine, Planner, `@ag` e Inline Completion migram automaticamente para o melhor substituto vivo ranqueado (por capacidades, família e faixa `:free`) e exibem banner com botão **`Desfazer`** na Sidebar.
 - **Auditoria Sob Demanda & Telemetria**: Comando `AG AI: Audit & Heal Models` (`ag-universal-ai.auditModels`), botão **Audit Models** no Dashboard e tabela **Model Health & Quarantine Registry**.
 
+### Workspace Superpowers (`v0.15.0`)
+- **Complete Confined Filesystem**: `ag_createDirectory`, `ag_deleteFile` (recursive with Checkpoint snapshot backup), `ag_moveFile`, `ag_copyFile`, `ag_fileInfo`, auto-parent directory creation on `ag_writeFile`, and depth/noise-controlled `ag_listFiles`.
+- **Real Regex Search & Glob Discovery**: `ag_searchWorkspace` now scans up to 5000 workspace files using `vscode.workspace.fs.readFile` with regex matching (`isRegex`), `caseSensitive`, custom `excludes`, and surrounding `contextLines`, alongside `ag_findFiles` and `ag_listWorkspaces`.
+- **Native LSP Code Intelligence**: `ag_findSymbols` (file outline + workspace query), `ag_getDefinition` (sanitizing external paths), `ag_findReferences`, and `ag_getHover` powered by VS Code Language Servers.
+- **Read-Only Git & Background Processes**: Parameterized `ag_gitStatus`, `ag_gitDiff` (with git-ref injection protection), and `ag_gitLog` via `execFile`, plus `ag_startBackgroundCommand`, `ag_getCommandOutput`, `ag_stopBackgroundCommand`, and `ag_listBackgroundCommands`.
+- **Multi-Root & Persistent Checkpoints**: Unified multi-root addressing (`@folder/path`, folder prefix, or `workspaceFolder`) via `src/tools/workspace-path.ts` and disk-persisted CoW checkpoints (`checkpoints.json` in `context.storageUri`) surviving extension reloads.
+
 ### Telemetria & Dashboard Interativo
 - Métricas em tempo real (requisições, taxa de sucesso %, latência ms e uso de tokens).
 - Troca de provedor ativo com 1 clique diretamente no Dashboard (`AG AI: Show Dashboard`).
@@ -216,4 +223,4 @@ Abra a barra lateral de IA e digite `@ag` ou interaja diretamente pelo painel in
 
 ---
 
-**Versão:** 0.14.0 | **Última Revisão:** 2026-11-27 17:45:00
+**Versão:** 0.15.0 | **Última Revisão:** 2026-11-27 18:10:00

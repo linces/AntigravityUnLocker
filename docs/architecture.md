@@ -135,6 +135,11 @@ O AG Universal AI consome os principais servidores MCP da comunidade via `stdio`
 - **Model Lifecycle Manager (`src/providers/model-lifecycle.ts`)**: Classificador universal de falhas (`deprecated`, `non-chat`, `credit-limit`, `rate-limit`, `tools-unsupported`, `auth`, `network`), gestão de quarentena/cooldown persistente em `globalState`, reconciliação contra catálogos `/models` vivos, ranqueamento determinístico de substitutos e micro-probes (`max_tokens: 1`) sob demanda.
 - **Resilient Execution Pipeline (`src/providers/provider-manager.ts`)**: Orquestração `chatWithResilience` / `streamWithResilience` com downscale defensivo para `max_tokens: 750` em HTTP 402, auto-heal + retry transparente no mesmo provedor, fallback cruzado usando o modelo nativo do provedor secundário e reversão imediata via `undoLastHeal()`.
 
+### 4.9 Workspace Superpowers Layer (`v0.15.0`)
+- **Multi-Root Resolver (`src/tools/workspace-path.ts`)**: Resolução unificada e confinamento estrito para single-root e multi-root (`@folder/path`, prefixo de root e `workspaceFolder`), protegendo diretórios `.git`.
+- **Filesystem, Search, LSP & Git (`src/tools/file-tools.ts`, `src/tools/workspace-tools.ts`, `src/tools/lsp-tools.ts`, `src/tools/git-tools.ts`)**: Operações completas de diretórios/arquivos integradas ao `CheckpointManager` e aprovação Human-in-the-Loop (`ag_createDirectory`, `ag_deleteFile`, `ag_moveFile`, `ag_copyFile`, `ag_fileInfo`), grep regex em até 5000 arquivos (`ag_searchWorkspace`, `ag_findFiles`, `ag_listWorkspaces`), inteligência LSP nativa (`ag_findSymbols`, `ag_getDefinition`, `ag_findReferences`, `ag_getHover`) e Git read-only parametrizado (`ag_gitStatus`, `ag_gitDiff`, `ag_gitLog`).
+- **Background Terminal & Checkpoints Persistidos (`src/tools/terminal-tools.ts`, `src/agent/checkpoint-manager.ts`)**: Gerenciamento de processos em segundo plano com ring-buffer e limpeza de árvore de processos no Windows, aliado à persistência de Checkpoints em disco (`checkpoints.json`).
+
 ---
 
 ## 5. Diretrizes de Segurança & Telemetria
@@ -145,4 +150,4 @@ O AG Universal AI consome os principais servidores MCP da comunidade via `stdio`
 
 ---
 
-**Versão:** 0.14.0 | **Última Revisão:** 2026-11-27 17:45:00
+**Versão:** 0.15.0 | **Última Revisão:** 2026-11-27 18:10:00

@@ -19,3 +19,4 @@ import './model-discovery.test';
 import './checkpoint-manager.test';
 import './model-lifecycle.test';
 import './anti-vibe-contract.test';
+import './workspace-superpowers.test';

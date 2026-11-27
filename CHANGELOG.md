@@ -5,6 +5,21 @@ All notable changes to the **AG Universal AI** extension will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-11-27
+
+### Added
+- **Unified Multi-Root Workspace Path Resolver** (`src/tools/workspace-path.ts`): Single source of truth for relative, `@folderName/path`, folder-prefixed, and confined absolute paths across single-root and multi-root workspaces, with strict `.git` protection.
+- **Complete Confined Filesystem Tools** (`src/tools/file-tools.ts`, `src/tools/edit-tools.ts`): Added `ag_createDirectory`, `ag_deleteFile` (with Checkpoint CoW subtree capture and diff preview), `ag_moveFile`, `ag_copyFile`, and `ag_fileInfo`, plus auto-parent creation in `ag_writeFile`, line slicing/60K cap in `ag_readFile`, and multi-root depth-limited `ag_listFiles`.
+- **Real Regex Grep & Glob Discovery** (`src/tools/workspace-tools.ts`, `src/agent/workspace-indexer.ts`): Removed the 100-file cap (scanning up to 5000 files via `workspace.fs.readFile` with binary skipping), added `isRegex`, `caseSensitive`, custom `excludes`, `contextLines`, `ag_findFiles`, `ag_listWorkspaces`, and multi-root digest support.
+- **Native LSP Code Intelligence** (`src/tools/lsp-tools.ts`): Added `ag_findSymbols`, `ag_getDefinition` (sanitizing external host paths), `ag_findReferences`, and `ag_getHover`.
+- **Read-Only Git Inspection** (`src/tools/git-tools.ts`): Added `ag_gitStatus`, `ag_gitDiff` (blocking option-injection refs), and `ag_gitLog` via parameterized `execFile`.
+- **Background Terminal Lifecycle** (`src/tools/terminal-tools.ts`): Added `ag_startBackgroundCommand`, `ag_getCommandOutput`, `ag_stopBackgroundCommand` (Windows `/T /F` process-tree cleanup), `ag_listBackgroundCommands`, and configurable `timeoutMs` on `ag_runCommand`.
+- **Persistent Disk Checkpoints** (`src/agent/checkpoint-manager.ts`, `src/extension.ts`): Added `initialize()`, `flush()`, bounded `checkpoints.json` persistence in `context.storageUri`, and safe parent directory recreation on rollback.
+- **Agent Approval & Persona Expansion** (`src/agent/engine.ts`, `src/agent/personas.ts`): Expanded `isMutatingTool`, `auto-edit` gating (`ag_deleteFile`, `ag_startBackgroundCommand`), delete diff previews, and persona `suggestedTools`.
+
+### Verified
+- `111 passing` tests (`npm test`, including [test/workspace-superpowers.test.ts](test/workspace-superpowers.test.ts)), zero TypeScript, ESLint, and Anti-Vibe Sentinel violations.
+
 ## [0.14.0] - 2026-11-27
 
 ### Added

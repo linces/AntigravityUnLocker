@@ -1,15 +1,17 @@
 /**
  * AG Universal AI — Workspace Context Indexer
  *
- * Scans active workspace topology, ignores noisy build/cache directories,
- * and produces a high-density, token-efficient digest for agent reasoning.
+ * Scans active workspace topology (single-root or multi-root), ignores noisy build/cache
+ * directories, and produces a high-density, token-efficient digest for agent reasoning.
  */
 
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { toWorkspaceRelativePath } from '../tools/workspace-path';
 
 export interface WorkspaceDigest {
   rootName: string;
+  roots?: string[];
   totalFiles: number;
   filesByCategory: Record<string, string[]>;
   summaryText: string;
@@ -38,6 +40,7 @@ export class WorkspaceIndexer {
     if (!workspaceFolders || workspaceFolders.length === 0) {
       return {
         rootName: 'No Workspace',
+        roots: [],
         totalFiles: 0,
         filesByCategory: {},
         summaryText: 'No workspace folder currently open.',
@@ -46,6 +49,7 @@ export class WorkspaceIndexer {
 
     const rootFolder = workspaceFolders[0];
     const rootName = rootFolder.name;
+    const roots = workspaceFolders.map((f) => f.name);
 
     try {
       const includePattern = '**/*';
@@ -61,7 +65,7 @@ export class WorkspaceIndexer {
       };
 
       for (const uri of uris) {
-        const relPath = vscode.workspace.asRelativePath(uri);
+        const relPath = toWorkspaceRelativePath(uri);
         const ext = path.extname(relPath).toLowerCase();
 
         if (['.ts', '.js', '.tsx', '.jsx', '.py', '.rs', '.go', '.java', '.cs', '.cpp', '.c'].includes(ext)) {
@@ -79,6 +83,7 @@ export class WorkspaceIndexer {
 
       const lines: string[] = [
         `Workspace: "${rootName}" (${totalFound} relevant files detected)`,
+        ...(roots.length > 1 ? [`Workspace Folders (${roots.length}): ${roots.join(', ')}`] : []),
         '',
         `Source Code (${filesByCategory.source.length}):`,
         ...filesByCategory.source.slice(0, 30).map((f) => `  - ${f}`),
@@ -93,6 +98,7 @@ export class WorkspaceIndexer {
 
       return {
         rootName,
+        roots,
         totalFiles: totalFound,
         filesByCategory,
         summaryText: lines.join('\n'),
@@ -101,6 +107,7 @@ export class WorkspaceIndexer {
       const msg = err instanceof Error ? err.message : String(err);
       return {
         rootName,
+        roots,
         totalFiles: 0,
         filesByCategory: {},
         summaryText: `Error indexing workspace: ${msg}`,

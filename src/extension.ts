@@ -98,6 +98,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // ─── 7. Checkpoint Engine, Agent Engine, Planner & Subagent Swarm Manager ──
   const checkpointManager = new CheckpointManager(outputChannel, context.storageUri);
+  try {
+    await checkpointManager.initialize();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    log(`Checkpoint Manager disk hydration warning: ${msg}`);
+  }
   context.subscriptions.push(checkpointManager);
   toolRegistry.setCheckpointManager(checkpointManager);
 
@@ -386,7 +392,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   log('  - Multi-Provider LLM Engine (11+ Backends)');
   log('  - Chat Participant @ag');
   log('  - Ghost Text Inline Completion');
-  log('  - 7 Tool Declarations & MCP JSON-RPC Server');
+  log(`  - ${toolRegistry.getToolDefinitions().length} Tool Declarations & MCP JSON-RPC Server`);
   log('  - Plan-Then-Act Agentic Workflows');
   log('  - Activity Bar Sidebar & Webview Dashboard');
   log('═════════════════════════════════════════════════════════');

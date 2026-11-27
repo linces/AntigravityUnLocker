@@ -1,69 +1,211 @@
 /**
  * AG Universal AI — Workspace Tools
  *
- * Tools for searching the workspace, getting editor selection,
- * and reading diagnostics (errors/warnings).
+ * Tools for real regex/substring workspace search, glob file discovery,
+ * multi-root inspection, editor selection, and language diagnostics.
  */
 
 import * as vscode from 'vscode';
-import * as path from 'path';
+import {
+  getWorkspaceRoots,
+  resolveWorkspacePath,
+  toWorkspaceRelativePath,
+} from './workspace-path';
+
+const DEFAULT_EXCLUDES = [
+  '**/node_modules/**',
+  '**/.git/**',
+  '**/dist/**',
+  '**/out/**',
+  '**/*.min.*',
+];
+const MAX_SEARCH_FILES = 5000;
+const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024; // 2MB
+
+export interface SearchWorkspaceOptions {
+  isRegex?: boolean;
+  caseSensitive?: boolean;
+  excludes?: string;
+  contextLines?: number;
+}
 
 export class WorkspaceTools {
   constructor(private readonly outputChannel: vscode.OutputChannel) {}
 
   /**
-   * Search for text patterns across workspace files.
+   * Search for text or regex patterns across workspace files (up to 5000 indexed files).
    */
   async searchWorkspace(
     query: string,
     includes?: string,
-    maxResults: number = 20
+    maxResults: number = 50,
+    options?: SearchWorkspaceOptions
   ): Promise<string> {
-    try {
-      const pattern = includes || '**/*';
-      const exclude = '**/node_modules/**,**/.git/**,**/dist/**,**/*.min.*';
+    if (!query || query.length === 0) {
+      return 'Error: Search query cannot be empty.';
+    }
 
-      // Use VS Code's built-in search
-      const uris = await vscode.workspace.findFiles(pattern, exclude, 100);
+    const isRegex = Boolean(options?.isRegex);
+    const caseSensitive = Boolean(options?.caseSensitive);
+    const contextLines = Math.min(Math.max(0, Math.floor(options?.contextLines || 0)), 3);
+    const limit = Math.min(Math.max(1, Math.floor(maxResults || 50)), 500);
+
+    let regex: RegExp | undefined;
+    if (isRegex) {
+      try {
+        regex = new RegExp(query, caseSensitive ? 'g' : 'gi');
+      } catch (err: unknown) {
+        return `Error: Invalid regular expression "${query}": ${err instanceof Error ? err.message : String(err)}`;
+      }
+    }
+
+    try {
+      const pattern = includes && includes.trim() ? includes.trim() : '**/*';
+      const excludeParts = [...DEFAULT_EXCLUDES];
+      if (options?.excludes && options.excludes.trim()) {
+        for (const part of options.excludes.split(',')) {
+          const trimmed = part.trim();
+          if (trimmed) {
+            excludeParts.push(trimmed);
+          }
+        }
+      }
+      const excludeGlob = `{${excludeParts.join(',')}}`;
+
+      const uris = await vscode.workspace.findFiles(pattern, excludeGlob, MAX_SEARCH_FILES);
       const results: string[] = [];
       let matchCount = 0;
+      const needle = caseSensitive ? query : query.toLowerCase();
 
       for (const uri of uris) {
-        if (matchCount >= maxResults) {break;}
+        if (matchCount >= limit) {
+          break;
+        }
 
         try {
-          const doc = await vscode.workspace.openTextDocument(uri);
-          const text = doc.getText();
-          const lines = text.split('\n');
+          const raw = await vscode.workspace.fs.readFile(uri);
+          if (raw.length > MAX_SEARCH_FILE_BYTES || this.isBinaryBuffer(raw)) {
+            continue;
+          }
+
+          const text = new TextDecoder().decode(raw);
+          const lines = text.split(/\r?\n/);
+          const relativePath = toWorkspaceRelativePath(uri);
 
           for (let i = 0; i < lines.length; i++) {
-            if (matchCount >= maxResults) {break;}
+            if (matchCount >= limit) {
+              break;
+            }
 
-            if (lines[i].includes(query)) {
-              const relativePath = vscode.workspace.asRelativePath(uri);
-              const lineNum = i + 1;
-              const lineContent = lines[i].trim();
-              const truncated =
-                lineContent.length > 120
-                  ? lineContent.substring(0, 117) + '...'
-                  : lineContent;
-              results.push(`${relativePath}:${lineNum}: ${truncated}`);
-              matchCount++;
+            const lineText = lines[i];
+            let matched = false;
+            if (regex) {
+              regex.lastIndex = 0;
+              matched = regex.test(lineText);
+            } else {
+              const haystack = caseSensitive ? lineText : lineText.toLowerCase();
+              matched = haystack.includes(needle);
+            }
+
+            if (!matched) {
+              continue;
+            }
+
+            matchCount++;
+            if (contextLines > 0) {
+              const startCtx = Math.max(0, i - contextLines);
+              const endCtx = Math.min(lines.length - 1, i + contextLines);
+              for (let c = startCtx; c <= endCtx; c++) {
+                const sep = c === i ? ':' : '-';
+                results.push(`${relativePath}${sep}${c + 1}${sep} ${this.truncateLine(lines[c])}`);
+              }
+              if (matchCount < limit) {
+                results.push('--');
+              }
+            } else {
+              results.push(`${relativePath}:${i + 1}: ${this.truncateLine(lineText)}`);
             }
           }
         } catch {
-          // Skip files that can't be opened (binary, etc.)
+          // Skip unreadable files
         }
       }
 
-      if (results.length === 0) {
+      if (matchCount === 0) {
         return `No matches found for "${query}" in workspace.`;
       }
 
-      return `Found ${results.length} matches for "${query}":\n\n${results.join('\n')}`;
+      const cleaned =
+        results[results.length - 1] === '--' ? results.slice(0, -1) : results;
+
+      return `Found ${matchCount} match(es) for "${query}" (scanned ${uris.length} file(s)):\n\n${cleaned.join('\n')}`;
     } catch (err: unknown) {
       return `Error searching workspace: ${err instanceof Error ? err.message : String(err)}`;
     }
+  }
+
+  /**
+   * Find files in the workspace using glob patterns.
+   */
+  async findFiles(
+    pattern: string,
+    excludes?: string,
+    maxResults: number = 100
+  ): Promise<string> {
+    const limit = Math.min(Math.max(1, Math.floor(maxResults || 100)), 500);
+    const excludeParts = [...DEFAULT_EXCLUDES];
+    if (excludes && excludes.trim()) {
+      for (const part of excludes.split(',')) {
+        const trimmed = part.trim();
+        if (trimmed) {
+          excludeParts.push(trimmed);
+        }
+      }
+    }
+    const excludeGlob = `{${excludeParts.join(',')}}`;
+
+    try {
+      const uris = await vscode.workspace.findFiles(
+        pattern && pattern.trim() ? pattern.trim() : '**/*',
+        excludeGlob,
+        limit
+      );
+      if (uris.length === 0) {
+        return `No files found matching pattern "${pattern}".`;
+      }
+
+      const relPaths = uris
+        .map((u) => toWorkspaceRelativePath(u))
+        .sort((a, b) => a.localeCompare(b));
+
+      return `Found ${relPaths.length} file(s) matching "${pattern || '**/*'}":\n\n${relPaths.join('\n')}`;
+    } catch (err: unknown) {
+      return `Error finding files: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
+  /**
+   * List open workspace root folders (single-root or multi-root).
+   */
+  listWorkspaces(): string {
+    const roots = getWorkspaceRoots();
+    if (roots.length === 0) {
+      return 'No workspace folders currently open.';
+    }
+
+    return JSON.stringify(
+      {
+        count: roots.length,
+        isMultiRoot: roots.length > 1,
+        folders: roots.map((r) => ({
+          index: r.index,
+          name: r.name,
+          prefixHint: roots.length > 1 ? `@${r.name}/<path>` : '<path>',
+        })),
+      },
+      null,
+      2
+    );
   }
 
   /**
@@ -77,9 +219,8 @@ export class WorkspaceTools {
 
     const selection = editor.selection;
     if (selection.isEmpty) {
-      // Return the current line
       const line = editor.document.lineAt(selection.active.line);
-      const relativePath = vscode.workspace.asRelativePath(editor.document.uri);
+      const relativePath = toWorkspaceRelativePath(editor.document.uri);
       return (
         `Current cursor at ${relativePath}:${selection.active.line + 1}:${selection.active.character + 1}\n` +
         `Language: ${editor.document.languageId}\n` +
@@ -88,7 +229,7 @@ export class WorkspaceTools {
     }
 
     const selectedText = editor.document.getText(selection);
-    const relativePath = vscode.workspace.asRelativePath(editor.document.uri);
+    const relativePath = toWorkspaceRelativePath(editor.document.uri);
     const startLine = selection.start.line + 1;
     const endLine = selection.end.line + 1;
 
@@ -106,12 +247,13 @@ export class WorkspaceTools {
     let diagnostics: Array<[vscode.Uri, readonly vscode.Diagnostic[]]>;
 
     if (filePath) {
-      const uri = this.resolveUri(filePath);
-      if (!uri) {
+      const resolved = resolveWorkspacePath(filePath);
+      if (!resolved) {
+        this.log(`Path traversal attempt blocked or missing workspace: "${filePath}"`);
         return `Error: Could not resolve path "${filePath}".`;
       }
-      const fileDiagnostics = vscode.languages.getDiagnostics(uri);
-      diagnostics = [[uri, fileDiagnostics]];
+      const fileDiagnostics = vscode.languages.getDiagnostics(resolved.uri);
+      diagnostics = [[resolved.uri, fileDiagnostics]];
     } else {
       diagnostics = vscode.languages
         .getDiagnostics()
@@ -129,13 +271,16 @@ export class WorkspaceTools {
     let totalWarnings = 0;
 
     for (const [uri, diags] of diagnostics) {
-      if (diags.length === 0) {continue;}
+      if (diags.length === 0) {
+        continue;
+      }
 
-      const relativePath = vscode.workspace.asRelativePath(uri);
+      const relativePath = toWorkspaceRelativePath(uri);
       lines.push(`\n${relativePath}:`);
 
       for (const diag of diags) {
-        const severityLabel = diag.severity === vscode.DiagnosticSeverity.Error ? '[ERROR]' : '[WARNING]';
+        const severityLabel =
+          diag.severity === vscode.DiagnosticSeverity.Error ? '[ERROR]' : '[WARNING]';
         const type =
           diag.severity === vscode.DiagnosticSeverity.Error ? 'Error' : 'Warning';
         const line = diag.range.start.line + 1;
@@ -143,8 +288,11 @@ export class WorkspaceTools {
 
         lines.push(`  ${severityLabel} Line ${line}: ${type} ${source} ${diag.message}`);
 
-        if (diag.severity === vscode.DiagnosticSeverity.Error) {totalErrors++;}
-        else {totalWarnings++;}
+        if (diag.severity === vscode.DiagnosticSeverity.Error) {
+          totalErrors++;
+        } else {
+          totalWarnings++;
+        }
       }
     }
 
@@ -152,25 +300,19 @@ export class WorkspaceTools {
     return `${summary}\n${lines.join('\n')}`;
   }
 
-  private resolveUri(filePath: string): vscode.Uri | undefined {
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (!workspaceFolders || workspaceFolders.length === 0) {
-      return undefined;
+  private truncateLine(line: string): string {
+    const trimmed = line.trim();
+    return trimmed.length > 140 ? trimmed.substring(0, 137) + '...' : trimmed;
+  }
+
+  private isBinaryBuffer(buf: Uint8Array): boolean {
+    const len = Math.min(buf.length, 4096);
+    for (let i = 0; i < len; i++) {
+      if (buf[i] === 0) {
+        return true;
+      }
     }
-
-    const workspaceRoot = workspaceFolders[0].uri;
-    const cleanPath = filePath.replace(/^[/\\]+/, '');
-    const uri = vscode.Uri.joinPath(workspaceRoot, cleanPath);
-
-    // Confinement check: ensure the resolved path stays within workspaceRoot
-    const rootPath = path.posix.normalize(workspaceRoot.fsPath.replace(/\\/g, '/')).toLowerCase().replace(/\/$/, '');
-    const targetPath = path.posix.normalize(uri.fsPath.replace(/\\/g, '/')).toLowerCase();
-    if (targetPath !== rootPath && !targetPath.startsWith(rootPath + '/')) {
-      this.log(`Path traversal attempt blocked: "${filePath}" resolves outside workspace`);
-      return undefined;
-    }
-
-    return uri;
+    return false;
   }
 
   private log(message: string): void {

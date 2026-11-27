@@ -11,6 +11,8 @@ import { FileTools } from './file-tools';
 import { EditTools, ReplacementChunk } from './edit-tools';
 import { TerminalTools } from './terminal-tools';
 import { WorkspaceTools } from './workspace-tools';
+import { LspTools } from './lsp-tools';
+import { GitTools } from './git-tools';
 import { WorkspaceIndexer } from '../agent/workspace-indexer';
 import type { DomainRulesManager } from '../domains/domain-rules-manager';
 import type { SubagentManager } from '../agent/subagent-manager';
@@ -28,6 +30,8 @@ export class ToolRegistry implements vscode.Disposable {
   public readonly editTools: EditTools;
   public readonly terminalTools: TerminalTools;
   public readonly workspaceTools: WorkspaceTools;
+  public readonly lspTools: LspTools;
+  public readonly gitTools: GitTools;
 
   private dynamicTools = new Map<
     string,
@@ -51,6 +55,8 @@ export class ToolRegistry implements vscode.Disposable {
     this.editTools = new EditTools(outputChannel);
     this.terminalTools = new TerminalTools(outputChannel);
     this.workspaceTools = new WorkspaceTools(outputChannel);
+    this.lspTools = new LspTools(outputChannel);
+    this.gitTools = new GitTools(outputChannel);
   }
 
   public setDomainRulesManager(manager: DomainRulesManager): void {
@@ -128,22 +134,26 @@ export class ToolRegistry implements vscode.Disposable {
         function: {
           name: 'ag_readFile',
           description:
-            'Read the contents of a file in the workspace. Returns the full file text.',
+            'Read the contents of a file in the workspace. Returns the full file text or a requested line slice.',
           parameters: {
             type: 'object',
             properties: {
               path: {
                 type: 'string',
                 description:
-                  'Relative path to the file from workspace root (e.g., "src/index.ts")',
+                  'Relative path from workspace root (or @folder/path in multi-root workspaces).',
               },
               startLine: {
                 type: 'number',
-                description: 'Optional start line (1-indexed). Omit to read entire file.',
+                description: 'Optional start line (1-indexed).',
               },
               endLine: {
                 type: 'number',
                 description: 'Optional end line (1-indexed, inclusive).',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name in multi-root setups.',
               },
             },
             required: ['path'],
@@ -155,20 +165,154 @@ export class ToolRegistry implements vscode.Disposable {
         function: {
           name: 'ag_writeFile',
           description:
-            'Write content to a file in the workspace. Creates the file if it does not exist.',
+            'Write content to a file in the workspace. Creates parent directories and the file if needed.',
           parameters: {
             type: 'object',
             properties: {
               path: {
                 type: 'string',
-                description: 'Relative path to the file from workspace root.',
+                description: 'Relative path from workspace root (or @folder/path).',
               },
               content: {
                 type: 'string',
                 description: 'The full content to write to the file.',
               },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name in multi-root setups.',
+              },
             },
             required: ['path', 'content'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_createDirectory',
+          description:
+            'Create a directory (and missing parent directories) inside the workspace.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: {
+                type: 'string',
+                description: 'Relative directory path to create.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: ['path'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_deleteFile',
+          description:
+            'Delete a file or directory from the workspace (captured in active Checkpoint for rollback).',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: {
+                type: 'string',
+                description: 'Relative path of the file or directory to delete.',
+              },
+              recursive: {
+                type: 'boolean',
+                description: 'Required true when deleting a directory and its contents. Default: false.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: ['path'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_moveFile',
+          description:
+            'Move or rename a file or directory within the workspace.',
+          parameters: {
+            type: 'object',
+            properties: {
+              sourcePath: {
+                type: 'string',
+                description: 'Existing relative path to move or rename.',
+              },
+              destinationPath: {
+                type: 'string',
+                description: 'Target relative path.',
+              },
+              overwrite: {
+                type: 'boolean',
+                description: 'Whether to overwrite destination if it already exists. Default: false.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: ['sourcePath', 'destinationPath'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_copyFile',
+          description:
+            'Copy a file or directory to another location inside the workspace.',
+          parameters: {
+            type: 'object',
+            properties: {
+              sourcePath: {
+                type: 'string',
+                description: 'Existing relative path to copy.',
+              },
+              destinationPath: {
+                type: 'string',
+                description: 'Destination relative path.',
+              },
+              overwrite: {
+                type: 'boolean',
+                description: 'Whether to overwrite destination if it exists. Default: false.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: ['sourcePath', 'destinationPath'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_fileInfo',
+          description:
+            'Inspect metadata (existence, type, byte size, timestamps, lineCount) for a workspace file or folder.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: {
+                type: 'string',
+                description: 'Relative path to inspect.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: ['path'],
           },
         },
       },
@@ -233,18 +377,26 @@ export class ToolRegistry implements vscode.Disposable {
         function: {
           name: 'ag_listFiles',
           description:
-            'List files and directories in a workspace folder. Returns names with type indicators.',
+            'List files and directories in a workspace folder (supports depth control and multi-root).',
           parameters: {
             type: 'object',
             properties: {
               path: {
                 type: 'string',
                 description:
-                  'Relative path to list (e.g., "src/"). Use "" or "." for workspace root.',
+                  'Relative path to list (e.g., "src/"). Use "" or "." for workspace root(s).',
               },
               recursive: {
                 type: 'boolean',
                 description: 'If true, list files recursively. Default: false.',
+              },
+              maxDepth: {
+                type: 'number',
+                description: 'Maximum recursion depth (1-8). Default: 3.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
               },
             },
             required: ['path'],
@@ -258,7 +410,7 @@ export class ToolRegistry implements vscode.Disposable {
         function: {
           name: 'ag_runCommand',
           description:
-            'Run a shell command in the workspace terminal. Returns stdout and stderr.',
+            'Run a foreground shell command in the workspace terminal. Returns stdout and stderr.',
           parameters: {
             type: 'object',
             properties: {
@@ -270,8 +422,89 @@ export class ToolRegistry implements vscode.Disposable {
                 type: 'string',
                 description: 'Working directory (relative to workspace). Default: workspace root.',
               },
+              timeoutMs: {
+                type: 'number',
+                description: 'Execution timeout in milliseconds (1000-300000). Default: 30000.',
+              },
             },
             required: ['command'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_startBackgroundCommand',
+          description:
+            'Start a persistent background process (dev server, watcher, long task) and return its processId and initial output.',
+          parameters: {
+            type: 'object',
+            properties: {
+              command: {
+                type: 'string',
+                description: 'The shell command to launch in the background.',
+              },
+              cwd: {
+                type: 'string',
+                description: 'Working directory (relative to workspace).',
+              },
+            },
+            required: ['command'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_getCommandOutput',
+          description:
+            'Read captured stdout/stderr and live status from a background process started via ag_startBackgroundCommand.',
+          parameters: {
+            type: 'object',
+            properties: {
+              processId: {
+                type: 'string',
+                description: 'The processId returned by ag_startBackgroundCommand.',
+              },
+              tailLines: {
+                type: 'number',
+                description: 'Number of trailing lines to return when sinceLastRead is false. Default: 100.',
+              },
+              sinceLastRead: {
+                type: 'boolean',
+                description: 'If true, return only new output captured since the previous read.',
+              },
+            },
+            required: ['processId'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_stopBackgroundCommand',
+          description: 'Terminate a running background process by processId.',
+          parameters: {
+            type: 'object',
+            properties: {
+              processId: {
+                type: 'string',
+                description: 'The processId to stop.',
+              },
+            },
+            required: ['processId'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_listBackgroundCommands',
+          description: 'List all tracked background processes and their current status.',
+          parameters: {
+            type: 'object',
+            properties: {},
+            required: [],
           },
         },
       },
@@ -282,13 +515,13 @@ export class ToolRegistry implements vscode.Disposable {
         function: {
           name: 'ag_searchWorkspace',
           description:
-            'Search for text or regex patterns across workspace files. Returns matching lines.',
+            'Search for literal text or regular expressions across workspace files with optional context lines.',
           parameters: {
             type: 'object',
             properties: {
               query: {
                 type: 'string',
-                description: 'Search query (text or regex pattern).',
+                description: 'Search string or regular expression pattern.',
               },
               includes: {
                 type: 'string',
@@ -296,10 +529,243 @@ export class ToolRegistry implements vscode.Disposable {
               },
               maxResults: {
                 type: 'number',
-                description: 'Maximum results to return. Default: 20.',
+                description: 'Maximum matches to return (1-500). Default: 50.',
+              },
+              isRegex: {
+                type: 'boolean',
+                description: 'Treat query as a regular expression. Default: false.',
+              },
+              caseSensitive: {
+                type: 'boolean',
+                description: 'Perform case-sensitive matching. Default: false.',
+              },
+              excludes: {
+                type: 'string',
+                description: 'Comma-separated glob patterns to exclude in addition to default ignores.',
+              },
+              contextLines: {
+                type: 'number',
+                description: 'Number of surrounding context lines (0-3). Default: 0.',
               },
             },
             required: ['query'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_findFiles',
+          description: 'Find workspace files matching a glob pattern.',
+          parameters: {
+            type: 'object',
+            properties: {
+              pattern: {
+                type: 'string',
+                description: 'Glob pattern (e.g., "**/*.test.ts" or "src/**/*.tsx").',
+              },
+              excludes: {
+                type: 'string',
+                description: 'Optional comma-separated exclude globs.',
+              },
+              maxResults: {
+                type: 'number',
+                description: 'Maximum file paths to return (1-500). Default: 100.',
+              },
+            },
+            required: ['pattern'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_listWorkspaces',
+          description: 'List open workspace root folders and multi-root addressing hints.',
+          parameters: {
+            type: 'object',
+            properties: {},
+            required: [],
+          },
+        },
+      },
+
+      // ─── Native LSP Code Intelligence Tools ───────────────────────────────
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_findSymbols',
+          description:
+            'Find symbols in a file outline (when path is given) or across the workspace via native LSP.',
+          parameters: {
+            type: 'object',
+            properties: {
+              query: {
+                type: 'string',
+                description: 'Symbol name filter (empty string returns all document symbols).',
+              },
+              path: {
+                type: 'string',
+                description: 'Optional relative file path to inspect its document symbol outline.',
+              },
+              maxResults: {
+                type: 'number',
+                description: 'Maximum symbols to return (1-200). Default: 50.',
+              },
+            },
+            required: ['query'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_getDefinition',
+          description: 'Resolve symbol definition location(s) at 1-indexed line and character via native LSP.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: {
+                type: 'string',
+                description: 'Relative path to the source file.',
+              },
+              line: {
+                type: 'number',
+                description: '1-indexed line number.',
+              },
+              character: {
+                type: 'number',
+                description: '1-indexed column character offset. Default: 1.',
+              },
+            },
+            required: ['path', 'line'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_findReferences',
+          description: 'Find all references to the symbol at 1-indexed line and character via native LSP.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: {
+                type: 'string',
+                description: 'Relative path to the source file.',
+              },
+              line: {
+                type: 'number',
+                description: '1-indexed line number.',
+              },
+              character: {
+                type: 'number',
+                description: '1-indexed column character offset. Default: 1.',
+              },
+              maxResults: {
+                type: 'number',
+                description: 'Maximum reference locations to return (1-200). Default: 50.',
+              },
+            },
+            required: ['path', 'line'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_getHover',
+          description: 'Get type signature and documentation hover at 1-indexed line and character via native LSP.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: {
+                type: 'string',
+                description: 'Relative path to the source file.',
+              },
+              line: {
+                type: 'number',
+                description: '1-indexed line number.',
+              },
+              character: {
+                type: 'number',
+                description: '1-indexed column character offset. Default: 1.',
+              },
+            },
+            required: ['path', 'line'],
+          },
+        },
+      },
+
+      // ─── Git Read-Only Tools ──────────────────────────────────────────────
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_gitStatus',
+          description: 'Show current Git branch and working tree status (read-only).',
+          parameters: {
+            type: 'object',
+            properties: {
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: [],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_gitDiff',
+          description: 'Show unified Git diff for working tree, staged changes, or against a base ref.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: {
+                type: 'string',
+                description: 'Optional relative file path to filter diff.',
+              },
+              staged: {
+                type: 'boolean',
+                description: 'Inspect staged changes (--staged). Default: false.',
+              },
+              baseRef: {
+                type: 'string',
+                description: 'Optional commit/branch ref (e.g., "HEAD~1", "main").',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: [],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_gitLog',
+          description: 'Show recent Git commit history summary (read-only).',
+          parameters: {
+            type: 'object',
+            properties: {
+              limit: {
+                type: 'number',
+                description: 'Number of commits to return (1-50). Default: 15.',
+              },
+              path: {
+                type: 'string',
+                description: 'Optional relative file path to scope history.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: [],
           },
         },
       },
@@ -520,13 +986,50 @@ export class ToolRegistry implements vscode.Disposable {
           return await this.fileTools.readFile(
             args.path as string,
             args.startLine as number | undefined,
-            args.endLine as number | undefined
+            args.endLine as number | undefined,
+            args.workspaceFolder as string | undefined
           );
 
         case 'ag_writeFile':
           return await this.fileTools.writeFile(
             args.path as string,
-            args.content as string
+            args.content as string,
+            args.workspaceFolder as string | undefined
+          );
+
+        case 'ag_createDirectory':
+          return await this.fileTools.createDirectory(
+            args.path as string,
+            args.workspaceFolder as string | undefined
+          );
+
+        case 'ag_deleteFile':
+          return await this.fileTools.deleteFile(
+            args.path as string,
+            Boolean(args.recursive),
+            args.workspaceFolder as string | undefined
+          );
+
+        case 'ag_moveFile':
+          return await this.fileTools.moveFile(
+            args.sourcePath as string,
+            args.destinationPath as string,
+            Boolean(args.overwrite),
+            args.workspaceFolder as string | undefined
+          );
+
+        case 'ag_copyFile':
+          return await this.fileTools.copyFile(
+            args.sourcePath as string,
+            args.destinationPath as string,
+            Boolean(args.overwrite),
+            args.workspaceFolder as string | undefined
+          );
+
+        case 'ag_fileInfo':
+          return await this.fileTools.getFileInfo(
+            args.path as string,
+            args.workspaceFolder as string | undefined
           );
 
         case 'ag_replaceInFile':
@@ -545,20 +1048,107 @@ export class ToolRegistry implements vscode.Disposable {
         case 'ag_listFiles':
           return await this.fileTools.listFiles(
             args.path as string,
-            (args.recursive as boolean) || false
+            (args.recursive as boolean) || false,
+            (args.maxDepth as number | undefined) ?? 3,
+            args.workspaceFolder as string | undefined
           );
 
         case 'ag_runCommand':
           return await this.terminalTools.runCommand(
             args.command as string,
+            args.cwd as string | undefined,
+            args.timeoutMs as number | undefined
+          );
+
+        case 'ag_startBackgroundCommand':
+          return await this.terminalTools.startBackgroundCommand(
+            args.command as string,
             args.cwd as string | undefined
           );
+
+        case 'ag_getCommandOutput':
+          return this.terminalTools.getCommandOutput(
+            args.processId as string,
+            (args.tailLines as number | undefined) ?? 100,
+            Boolean(args.sinceLastRead)
+          );
+
+        case 'ag_stopBackgroundCommand':
+          return await this.terminalTools.stopBackgroundCommand(
+            args.processId as string
+          );
+
+        case 'ag_listBackgroundCommands':
+          return this.terminalTools.listBackgroundCommands();
 
         case 'ag_searchWorkspace':
           return await this.workspaceTools.searchWorkspace(
             args.query as string,
             args.includes as string | undefined,
-            (args.maxResults as number) || 20
+            (args.maxResults as number) || 50,
+            {
+              isRegex: Boolean(args.isRegex),
+              caseSensitive: Boolean(args.caseSensitive),
+              excludes: args.excludes as string | undefined,
+              contextLines: args.contextLines as number | undefined,
+            }
+          );
+
+        case 'ag_findFiles':
+          return await this.workspaceTools.findFiles(
+            args.pattern as string,
+            args.excludes as string | undefined,
+            (args.maxResults as number | undefined) ?? 100
+          );
+
+        case 'ag_listWorkspaces':
+          return this.workspaceTools.listWorkspaces();
+
+        case 'ag_findSymbols':
+          return await this.lspTools.findSymbols(
+            (args.query as string) ?? '',
+            args.path as string | undefined,
+            (args.maxResults as number | undefined) ?? 50
+          );
+
+        case 'ag_getDefinition':
+          return await this.lspTools.getDefinition(
+            args.path as string,
+            Number(args.line || 1),
+            Number(args.character || 1)
+          );
+
+        case 'ag_findReferences':
+          return await this.lspTools.findReferences(
+            args.path as string,
+            Number(args.line || 1),
+            Number(args.character || 1),
+            (args.maxResults as number | undefined) ?? 50
+          );
+
+        case 'ag_getHover':
+          return await this.lspTools.getHover(
+            args.path as string,
+            Number(args.line || 1),
+            Number(args.character || 1)
+          );
+
+        case 'ag_gitStatus':
+          return await this.gitTools.gitStatus(args.workspaceFolder as string | undefined);
+
+        case 'ag_gitDiff':
+          return await this.gitTools.gitDiff(
+            args.path as string | undefined,
+            Boolean(args.staged),
+            args.baseRef as string | undefined,
+            args.workspaceFolder as string | undefined
+          );
+
+        case 'ag_gitLog':
+          return await this.gitTools.gitLog(
+            (args.limit as number | undefined) ?? 15,
+            args.path as string | undefined,
+            args.workspaceFolder as string | undefined
           );
 
         case 'ag_getSelection':
@@ -755,6 +1345,7 @@ export class ToolRegistry implements vscode.Disposable {
   }
 
   public dispose(): void {
+    this.terminalTools.dispose();
     for (const d of this.disposables) {
       d.dispose();
     }

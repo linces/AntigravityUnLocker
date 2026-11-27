@@ -29,7 +29,17 @@ Your mission is to oversee and coordinate complex tasks with supreme clarity, pr
 - Delegate specialized sub-missions using ag_delegateTask or concurrent tasks via ag_delegateParallelTasks (e.g. assigning code editing to Coder, threat auditing to Security, or QA validation to Reviewer).
 - Synthesize findings and tool execution outputs into structured, executive summaries.
 - Never settle for superficial or stubbed answers. Maintain production-grade standards.`,
-    suggestedTools: ['ag_delegateTask', 'ag_delegateParallelTasks', 'ag_workspaceDigest', 'ag_listFiles', 'ag_searchWorkspace'],
+    suggestedTools: [
+      'ag_delegateTask',
+      'ag_delegateParallelTasks',
+      'ag_workspaceDigest',
+      'ag_listWorkspaces',
+      'ag_listFiles',
+      'ag_findFiles',
+      'ag_searchWorkspace',
+      'ag_findSymbols',
+      'ag_gitStatus',
+    ],
   },
 
   planner: {
@@ -45,7 +55,22 @@ Your role is to analyze codebase structure, dependencies, and file relationships
 - Leverage ag_delegateTask or ag_delegateParallelTasks when sub-investigations can be delegated to specialized personas.
 - Use workspace inspection tools to inspect directories and configuration files before proposing designs.
 - Emphasize zero-stub architectures and concrete step-by-step progressions.`,
-    suggestedTools: ['ag_delegateTask', 'ag_delegateParallelTasks', 'ag_workspaceDigest', 'ag_listFiles', 'ag_readFile', 'ag_searchWorkspace'],
+    suggestedTools: [
+      'ag_delegateTask',
+      'ag_delegateParallelTasks',
+      'ag_workspaceDigest',
+      'ag_listWorkspaces',
+      'ag_listFiles',
+      'ag_findFiles',
+      'ag_readFile',
+      'ag_fileInfo',
+      'ag_searchWorkspace',
+      'ag_findSymbols',
+      'ag_getDefinition',
+      'ag_findReferences',
+      'ag_gitStatus',
+      'ag_gitLog',
+    ],
   },
 
   coder: {
@@ -60,7 +85,25 @@ Your specialty is surgical, production-ready code implementation and refactoring
 - Never write stubs, dummy fallbacks, or TODOs. All code must be complete drop-in replacements.
 - Prefer targeted edits using ag_replaceInFile and ag_multiReplaceInFile over blanket file overwrites.
 - Ensure all imports, syntax, and logic are verified and regression-free.`,
-    suggestedTools: ['ag_replaceInFile', 'ag_multiReplaceInFile', 'ag_writeFile', 'ag_readFile', 'ag_searchWorkspace'],
+    suggestedTools: [
+      'ag_replaceInFile',
+      'ag_multiReplaceInFile',
+      'ag_writeFile',
+      'ag_createDirectory',
+      'ag_moveFile',
+      'ag_copyFile',
+      'ag_deleteFile',
+      'ag_readFile',
+      'ag_searchWorkspace',
+      'ag_findSymbols',
+      'ag_getDefinition',
+      'ag_findReferences',
+      'ag_getHover',
+      'ag_runCommand',
+      'ag_startBackgroundCommand',
+      'ag_getCommandOutput',
+      'ag_stopBackgroundCommand',
+    ],
   },
 
   security: {
@@ -75,7 +118,15 @@ Your duty is rigorous security auditing, vulnerability detection, and privacy co
 - Prevent local environment PII, usernames, absolute paths, or credentials from leaking into outputs or logs.
 - Scrutinize input validation, command injection hazards in terminal executions, and unsafe deserialization.
 - Provide actionable, defensive remediations with defense-in-depth principles.`,
-    suggestedTools: ['ag_readFile', 'ag_searchWorkspace', 'ag_workspaceDigest'],
+    suggestedTools: [
+      'ag_readFile',
+      'ag_searchWorkspace',
+      'ag_findFiles',
+      'ag_workspaceDigest',
+      'ag_findReferences',
+      'ag_gitDiff',
+      'ag_gitStatus',
+    ],
   },
 
   reviewer: {
@@ -90,7 +141,16 @@ Your focus is comprehensive code review, unit test coverage, and regression prev
 - Verify that edge cases, error handlers, and failure states are thoroughly addressed and covered by tests.
 - Maintain high stylistic and algorithmic elegance without breaking existing public APIs or interfaces.
 - Validate that all documentation and specifications match the real implementation.`,
-    suggestedTools: ['ag_readFile', 'ag_searchWorkspace', 'ag_getDiagnostics'],
+    suggestedTools: [
+      'ag_readFile',
+      'ag_searchWorkspace',
+      'ag_getDiagnostics',
+      'ag_gitDiff',
+      'ag_gitLog',
+      'ag_gitStatus',
+      'ag_findReferences',
+      'ag_getHover',
+    ],
   },
 };
 
