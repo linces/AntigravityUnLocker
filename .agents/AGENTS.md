@@ -117,4 +117,4 @@ Sempre que uma alteração ou correção em componentes da extensão ou Webview 
 
 ---
 
-**Versão:** 0.15.0 | **Última Revisão:** 2026-11-27 18:10:00
+**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:18:00

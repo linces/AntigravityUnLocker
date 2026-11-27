@@ -2,7 +2,7 @@
    "name": "ag-universal-ai",
    "displayName": "AG Universal AI",
    "description": "Universal multi-provider AI assistant for VS Code & Antigravity IDE — Code completion, chat, agent workflows, MCP, and tool calling powered by any OpenAI-compatible backend.",
-   "version": "0.15.0",
+   "version": "0.16.0",
    "publisher": "linces",
    "icon": "resources/icons/ag-icon.png",
    "license": "MIT",
@@ -158,6 +158,16 @@
             "command": "ag-universal-ai.auditModels",
             "title": "AG AI: Audit & Heal Models (Check Deprecated)",
             "icon": "$(shield)"
+         },
+         {
+            "command": "ag-universal-ai.reloadCustomTools",
+            "title": "AG AI: Reload Custom Workspace Tools",
+            "icon": "$(refresh)"
+         },
+         {
+            "command": "ag-universal-ai.listCustomTools",
+            "title": "AG AI: List Custom Workspace Tools",
+            "icon": "$(tools)"
          }
       ],
       "menus": {
@@ -381,6 +391,21 @@
                "type": "number",
                "default": 2,
                "description": "Maximum recursion depth for hierarchical subagent delegation (prevents infinite delegation loops)."
+            },
+            "ag-universal-ai.agent.defaultMode": {
+               "type": "string",
+               "default": "ask",
+               "enum": [
+                  "ask",
+                  "plan",
+                  "agent"
+               ],
+               "enumDescriptions": [
+                  "Ask: Conversational chat Q&A without autonomous disk mutations",
+                  "Plan: Read-only workspace inspection and step-by-step planning",
+                  "Agent: Full autonomous tool execution with Human-in-the-Loop diff approval"
+               ],
+               "description": "Default sidebar execution mode on startup."
             },
             "ag-universal-ai.modelLifecycle.onDeprecated": {
                "type": "string",

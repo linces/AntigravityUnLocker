@@ -11,6 +11,7 @@ import type { ToolRegistry } from '../tools/tool-registry';
 import type { ChatMessage } from '../providers/types';
 import { PersonaRegistry } from './personas';
 import type {
+  AgentMode,
   AgentRunOptions,
   ToolApprovalRequest,
   ToolApprovalDecision,
@@ -19,6 +20,7 @@ import type {
 } from './approval';
 import { AGDiffProvider } from '../ui/diff-provider';
 import type { CheckpointManager } from './checkpoint-manager';
+import { evaluateToolPolicy, getBuiltInToolRiskLevel } from '../tools/tool-risk';
 
 const MAX_ITERATIONS = 10;
 
@@ -89,7 +91,11 @@ export class AgentEngine implements vscode.Disposable {
       { role: 'user', content: userMessage },
     ];
 
-    const tools = this.toolRegistry.getToolDefinitions();
+    const mode: AgentMode = options?.mode || 'agent';
+    const tools =
+      typeof (this.toolRegistry as any).getToolDefinitionsForMode === 'function'
+        ? this.toolRegistry.getToolDefinitionsForMode(mode)
+        : this.toolRegistry.getToolDefinitions();
     const toolCallLog: AgentResult['toolCalls'] = [];
     let iterations = 0;
     let finalResponse = '';
@@ -108,7 +114,11 @@ export class AgentEngine implements vscode.Disposable {
       config.get<boolean>('agent.alwaysApproveReadOnly', true);
 
     let checkpointId: string | undefined;
-    if (this.checkpointManager && (!options?.currentDepth || options.currentDepth === 0)) {
+    if (
+      this.checkpointManager &&
+      mode === 'agent' &&
+      (!options?.currentDepth || options.currentDepth === 0)
+    ) {
       const cleanGoal = userMessage.trim().replace(/\r?\n/g, ' ').slice(0, 60);
       const ckpt = this.checkpointManager.createCheckpoint(`Agent: ${cleanGoal}`, 'agent');
       checkpointId = ckpt.id;
@@ -243,32 +253,37 @@ export class AgentEngine implements vscode.Disposable {
             toolArgs = { raw: toolCall.function.arguments };
           }
 
-          // Safety / Human-in-the-Loop: check if tool requires approval
-          const isMutating = this.isMutatingTool(toolName);
-          let requiresApproval = false;
+          // Safety / Human-in-the-Loop: evaluate RiskLevel against active AgentMode & ApprovalPolicy
+          const riskLevel =
+            typeof (this.toolRegistry as any).getToolRiskLevel === 'function'
+              ? this.toolRegistry.getToolRiskLevel(toolName)
+              : getBuiltInToolRiskLevel(toolName);
+          const policyEval = evaluateToolPolicy(
+            toolName,
+            riskLevel,
+            approvalPolicy,
+            alwaysApproveReadOnly,
+            mode
+          );
 
-          if (approvalPolicy === 'always') {
-            requiresApproval = false;
-          } else if (approvalPolicy === 'auto-edit') {
-            requiresApproval = [
-              'ag_runCommand',
-              'ag_startBackgroundCommand',
-              'ag_deleteFile',
-            ].includes(toolName);
-          } else {
-            // 'interactive'
-            if (isMutating) {
-              requiresApproval = true;
-            } else if (!alwaysApproveReadOnly) {
-              requiresApproval = true;
-            }
+          if (!policyEval.allowed) {
+            const blockedMsg = `[Policy Blocked] ${policyEval.blockReason || `Tool "${toolName}" is not permitted in ${mode} mode.`}`;
+            messages.push({
+              role: 'tool',
+              content: blockedMsg,
+              tool_call_id: toolCall.id,
+            });
+            toolCallLog.push({ name: toolName, args: toolArgs, result: blockedMsg });
+            emit(`> *${blockedMsg}*\n\n`);
+            continue;
           }
 
-          if (requiresApproval) {
+          if (policyEval.requiresApproval) {
             const { diff, summary } = await this.buildDiffPreview(toolName, toolArgs);
             const approvalReq: ToolApprovalRequest = {
               id: `appr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
               toolName,
+              riskLevel,
               args: toolArgs,
               filePath:
                 typeof toolArgs.path === 'string'
@@ -384,18 +399,10 @@ export class AgentEngine implements vscode.Disposable {
   // ─── Private ──────────────────────────────────────────────────────────────
 
   public isMutatingTool(toolName: string): boolean {
-    return [
-      'ag_writeFile',
-      'ag_replaceInFile',
-      'ag_multiReplaceInFile',
-      'ag_createDirectory',
-      'ag_deleteFile',
-      'ag_moveFile',
-      'ag_copyFile',
-      'ag_runCommand',
-      'ag_startBackgroundCommand',
-      'ag_stopBackgroundCommand',
-    ].includes(toolName);
+    if (typeof (this.toolRegistry as any).getToolRiskLevel === 'function') {
+      return this.toolRegistry.getToolRiskLevel(toolName) !== 'read';
+    }
+    return getBuiltInToolRiskLevel(toolName) !== 'read';
   }
 
   private async buildDiffPreview(
@@ -519,6 +526,37 @@ export class AgentEngine implements vscode.Disposable {
     if (toolName === 'ag_stopBackgroundCommand') {
       const pid = typeof args.processId === 'string' ? args.processId : '';
       return { summary: `Stop background process "${pid}"` };
+    }
+
+    if (toolName === 'ag_createCustomTool') {
+      const forge =
+        typeof (this.toolRegistry as any).getCustomToolForge === 'function'
+          ? this.toolRegistry.getCustomToolForge()
+          : undefined;
+      if (forge) {
+        const preview = await forge.previewCreateCustomTool(args);
+        if ('filePath' in preview) {
+          return {
+            diff: {
+              filePath: preview.filePath,
+              originalContent: preview.original,
+              proposedContent: preview.proposed,
+            },
+            summary: preview.isNew
+              ? `Create custom tool manifest "${preview.filePath}"`
+              : `Update custom tool manifest "${preview.filePath}"`,
+          };
+        }
+      }
+      return { summary: `Create custom tool "${String(args.name || '')}"` };
+    }
+
+    if (toolName === 'ag_deleteCustomTool') {
+      return { summary: `Delete custom tool "${String(args.name || '')}"` };
+    }
+
+    if (toolName === 'ag_testCustomTool') {
+      return { summary: `Test custom tool "${String(args.name || '')}"` };
     }
 
     return { summary: `Execute ${toolName}` };

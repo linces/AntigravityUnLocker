@@ -16,14 +16,16 @@ import { getAllPresets, getPreset } from '../providers/provider-registry';
 import { buildSystemPrompt, buildSlashCommandPrompt } from '../chat/prompt-builder';
 import { AGDiffProvider } from './diff-provider';
 import type { DomainRulesManager } from '../domains/domain-rules-manager';
-import type { ToolApprovalRequest, ToolApprovalDecision } from '../agent/approval';
+import type { AgentMode, ToolApprovalRequest, ToolApprovalDecision } from '../agent/approval';
 import type { CheckpointManager } from '../agent/checkpoint-manager';
+import type { CustomToolForge } from '../tools/custom-tool-forge';
 
 export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private view?: vscode.WebviewView;
   private disposables: vscode.Disposable[] = [];
   private domainRulesManager?: DomainRulesManager;
   private checkpointManager?: CheckpointManager;
+  private customToolForge?: CustomToolForge;
   private pendingApprovals = new Map<string, (decision: ToolApprovalDecision) => void>();
   private sessionAutoApprove = false;
 
@@ -36,10 +38,12 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     private readonly agentPlanner: AgentPlanner,
     private readonly outputChannel: vscode.OutputChannel,
     domainRulesManager?: DomainRulesManager,
-    checkpointManager?: CheckpointManager
+    checkpointManager?: CheckpointManager,
+    customToolForge?: CustomToolForge
   ) {
     this.domainRulesManager = domainRulesManager;
     this.checkpointManager = checkpointManager;
+    this.customToolForge = customToolForge;
     this.disposables.push(
       this.providerManager.onDidChangeProvider(() => this.postStateUpdate()),
       this.providerManager.onDidHealModel((event) => {
@@ -58,6 +62,11 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         this.checkpointManager.onDidChangeCheckpoints(() => this.postStateUpdate())
       );
     }
+    if (this.customToolForge) {
+      this.disposables.push(
+        this.customToolForge.onDidChangeTools(() => this.postStateUpdate())
+      );
+    }
   }
 
   public setCheckpointManager(manager: CheckpointManager): void {
@@ -65,6 +74,14 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     this.disposables.push(
       manager.onDidChangeCheckpoints(() => this.postStateUpdate())
     );
+  }
+
+  public setCustomToolForge(forge: CustomToolForge): void {
+    this.customToolForge = forge;
+    this.disposables.push(
+      forge.onDidChangeTools(() => this.postStateUpdate())
+    );
+    this.postStateUpdate();
   }
 
   private cancelPendingApprovals(reason?: string): void {
@@ -147,6 +164,9 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
             break;
           case 'chat':
             await this.handleChat(msg.text, msg.slash, msg.images, msg.personaId);
+            break;
+          case 'plan':
+            await this.handlePlan(msg.text, msg.personaId);
             break;
           case 'agent':
             await this.handleAgent(msg.text, msg.personaId);
@@ -368,23 +388,22 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         activeProvider?.config.model
       );
 
-      // Auto-detect intent to create/generate files or artifacts autonomously
-      const lowerText = text.toLowerCase();
-      const isCreateFileIntent =
-        lowerText.includes('crie um arquivo') ||
-        lowerText.includes('crie o arquivo') ||
-        lowerText.includes('criar arquivo') ||
-        lowerText.includes('crie um artefato') ||
-        lowerText.includes('salve o arquivo') ||
-        lowerText.includes('salve no arquivo') ||
-        lowerText.includes('gerar arquivo') ||
-        lowerText.includes('create file') ||
-        lowerText.includes('write file') ||
-        lowerText.includes('save file');
-
-      if (isCreateFileIntent) {
-        this.log(`Auto-routing file creation request "${text}" to Agent Engine...`);
-        return this.handleAgent(text, personaId);
+      // Handle slash command /tools
+      if (slash === 'tools' || text.trim().toLowerCase() === '/tools') {
+        const customTools = this.customToolForge?.getLoadedTools() || [];
+        const totalTools = this.toolRegistry.getToolDefinitions().length;
+        const summary = customTools.length === 0
+          ? `### Workspace Custom Tools (0 loaded | ${totalTools} total tools)\n\nNo custom tools found in \`.ag/tools/*.tool.json\`. Switch to **Agent** mode and ask AG AI to create one using \`ag_createCustomTool\`.`
+          : `### Workspace Custom Tools (${customTools.length} loaded | ${totalTools} total tools)\n\n` +
+            customTools.map((t) => `- \`${t.spec.name}\` [${t.spec.runtime} | risk: ${t.spec.riskLevel}] — ${t.spec.description} (\`${t.filePath}\`)`).join('\n');
+        await this.sessionManager.addMessage(
+          'assistant',
+          summary,
+          activeProvider?.id,
+          activeProvider?.config.model
+        );
+        this.post({ type: 'done', text: summary });
+        return;
       }
 
       // Handle slash command /rules or query
@@ -439,6 +458,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     }
 
     // Auto-detect folder / workspace analysis request or @workspace mention
+    const lowerText = text.toLowerCase();
     const isWorkspaceRequest =
       lowerText.includes('@workspace') ||
       lowerText.includes('folder') ||
@@ -565,12 +585,91 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     }
   }
 
+  private async handlePlan(goal: string, personaId?: string): Promise<void> {
+    const startTime = Date.now();
+    const activeProvider = this.providerManager.getActiveProvider();
+    const providerId = activeProvider ? activeProvider.id : 'plan';
+    const model = activeProvider ? activeProvider.config.model : 'planner';
+    const persona = PersonaRegistry.get(personaId || 'planner') || PersonaRegistry.getDefault();
+
+    await this.sessionManager.addMessage('user', goal, activeProvider?.id, activeProvider?.config.model);
+
+    if (!activeProvider) {
+      this.post({ type: 'done', text: 'No provider active. Select one from the dropdown.' });
+      return;
+    }
+
+    try {
+      this.post({
+        type: 'chunk',
+        text: `**[Plan Mode — Read-Only | ${persona.name}]** *Inspecting workspace (mutating tools blocked)...*\n\n`,
+      });
+
+      const activeEd = vscode.window.activeTextEditor;
+      const activeFile = activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
+      const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
+
+      let planSystemPrompt = `You are AG Universal AI Operating in Strict READ-ONLY PLAN MODE (${persona.name}).
+Goal: ${goal}
+
+Instructions:
+- Use only read-only workspace, search, LSP, and Git inspection tools to gather verified facts.
+- Do NOT attempt to write, modify, delete files, or run commands.
+- Produce a clear, structured, step-by-step implementation plan with exact file paths, symbols, and verification steps.`;
+
+      if (rulesPrompt && rulesPrompt.trim()) {
+        planSystemPrompt += '\n\n' + rulesPrompt.trim();
+      }
+
+      const result = await this.agentEngine.run(
+        goal,
+        planSystemPrompt,
+        (chunk: string) => this.post({ type: 'chunk', text: chunk }),
+        undefined,
+        persona.id,
+        {
+          mode: 'plan',
+          approvalPolicy: 'always',
+          alwaysApproveReadOnly: true,
+        }
+      );
+
+      this.providerManager.recordMetric({
+        providerId,
+        model,
+        isStream: true,
+        promptTokens: Math.ceil(goal.length / 4),
+        completionTokens: Math.ceil(result.response.length / 4),
+        latencyMs: Date.now() - startTime,
+        status: 'success',
+      });
+      await this.sessionManager.addMessage('assistant', result.response, providerId, model);
+      this.post({ type: 'done', text: result.response });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.log(`Plan error: ${msg}`);
+      this.providerManager.recordMetric({
+        providerId,
+        model,
+        isStream: true,
+        promptTokens: Math.ceil(goal.length / 4),
+        completionTokens: 0,
+        latencyMs: Date.now() - startTime,
+        status: 'error',
+        errorMessage: msg,
+      });
+      this.post({ type: 'error', text: msg });
+    }
+  }
+
   private async handleAgent(goal: string, personaId?: string): Promise<void> {
     const startTime = Date.now();
     const activeProvider = this.providerManager.getActiveProvider();
     const providerId = activeProvider ? activeProvider.id : 'agent';
     const model = activeProvider ? activeProvider.config.model : 'agent-loop';
     const persona = PersonaRegistry.get(personaId || 'supervisor') || PersonaRegistry.getDefault();
+
+    await this.sessionManager.addMessage('user', goal, activeProvider?.id, activeProvider?.config.model);
 
     try {
       this.post({
@@ -612,6 +711,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
         undefined,
         persona.id,
         {
+          mode: 'agent',
           approvalPolicy: this.sessionAutoApprove ? 'always' : undefined,
           onToolApproval: async (req: ToolApprovalRequest): Promise<ToolApprovalDecision> => {
             if (this.sessionAutoApprove) {
@@ -624,6 +724,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
                 type: 'toolApprovalRequest',
                 id: req.id,
                 toolName: req.toolName,
+                riskLevel: req.riskLevel || 'exec',
                 args: req.args,
                 filePath: req.filePath,
                 summary: req.summary,
@@ -727,6 +828,10 @@ Execute the planned steps systematically using available tools. Be concise, veri
       return meta;
     };
     const ruleCount = this.domainRulesManager?.getRuleSummary().totalRules || 0;
+    const customToolCount = this.customToolForge?.getLoadedTools().length || 0;
+    const defaultMode = vscode.workspace
+      .getConfiguration('ag-universal-ai')
+      .get<AgentMode>('agent.defaultMode', 'ask');
     const cachedSource = this.providerManager.getModelDiscoverySource(activeId);
     this.post({
       type: 'state',
@@ -740,6 +845,8 @@ Execute the planned steps systematically using available tools. Be concise, veri
       modelSource: cachedSource || 'preset-fallback',
       providers: presets,
       ruleCount,
+      customToolCount,
+      defaultMode,
     });
 
     if (!ap) { return; }
@@ -783,6 +890,8 @@ Execute the planned steps systematically using available tools. Be concise, veri
       modelSource,
       providers: presets,
       ruleCount,
+      customToolCount,
+      defaultMode,
     });
   }
 
@@ -966,6 +1075,18 @@ Execute the planned steps systematically using available tools. Be concise, veri
       .heal-actions { display: flex; gap: 6px; align-items: center; }
       .btn-undo-heal { background: #1e293b; border: 1px solid #334155; color: #e2e8f0; padding: 3px 9px; border-radius: 4px; font-size: 10px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease; }
       .btn-undo-heal:hover { background: #334155; border-color: #475569; }
+
+      .mode-switch { display: inline-flex; align-items: center; background: #18202c; border: 1px solid var(--border); border-radius: 14px; padding: 2px; gap: 2px; flex-shrink: 0; }
+      .mode-btn { background: transparent; border: none; color: var(--fg); opacity: 0.78; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 600; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease; }
+      .mode-btn:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
+      .mode-btn.active { background: #0284c7; color: #ffffff; opacity: 1; }
+
+      .risk-badge { padding: 2px 6px; border-radius: 4px; font-family: monospace; font-size: 9px; font-weight: 700; letter-spacing: 0.4px; border: 1px solid transparent; }
+      .risk-read { background: #14281d; border-color: #166534; color: #86efac; }
+      .risk-write { background: #172554; border-color: #1d4ed8; color: #93c5fd; }
+      .risk-destructive { background: #450a0a; border-color: #b91c1c; color: #fca5a5; }
+      .risk-exec { background: #451a03; border-color: #b45309; color: #fcd34d; }
+      .risk-network { background: #0c4a6e; border-color: #0284c7; color: #7dd3fc; }
     `;
   }
 
@@ -983,6 +1104,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       </div>
       <div class="hdr-btns">
         <span class="badge" id="ruleBadge" style="background: #1e293b; color: #94a3b8; border: 1px solid #334155; font-size: 9px; cursor: pointer; padding: 2px 6px; display: none;" title="Active Workspace Rules & Domains">Rules</span>
+        <span class="badge" id="customToolsBadge" style="background: #18202c; color: #7dd3fc; border: 1px solid #0284c7; font-size: 9px; cursor: pointer; padding: 2px 6px; display: none;" title="Loaded Workspace Custom Tools (.ag/tools/*.tool.json)">Tools</span>
         <button type="button" class="ibtn" id="btnClear" title="Clear Messages"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
         <button type="button" class="ibtn" id="btnDash" title="Dashboard"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></button>
       </div>
@@ -997,6 +1119,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
     <div class="chips" id="chips">
       <span class="chip" data-c="@workspace ">@workspace</span>
       <span class="chip" data-c="/rules ">/rules</span>
+      <span class="chip" data-c="/tools ">/tools</span>
       <span class="chip" data-c="@supervisor ">@supervisor</span>
       <span class="chip" data-c="@coder ">@coder</span>
       <span class="chip" data-c="@security ">@security</span>
@@ -1013,8 +1136,10 @@ Execute the planned steps systematically using available tools. Be concise, veri
       <div class="tb-left">
         <button type="button" class="ibtn" id="btnAttachFile" title="Attach File"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
         <button type="button" class="ibtn" id="btnToggleKey" title="API Key Settings"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M12 11l9-9M17 2l4 4M15 4l2 2"/></svg></button>
-        <div class="pill" id="pillAgent" title="Toggle Agent Mode (uses workspace tools)">
-          <span>Agent</span>
+        <div class="mode-switch" id="modeSwitch" title="Execution Mode: Ask (chat), Plan (read-only tools), Agent (full tools)">
+          <button type="button" class="mode-btn active" data-mode="ask" title="Ask: Chat Q&A">Ask</button>
+          <button type="button" class="mode-btn" data-mode="plan" title="Plan: Read-only inspection and implementation planning">Plan</button>
+          <button type="button" class="mode-btn" data-mode="agent" title="Agent: Full autonomous tools with diff approval">Agent</button>
         </div>
         <div class="pill-select" id="personaSelectWrap" title="Active Persona (SynAI Swarm)">
           <select id="selPersona">
@@ -1209,9 +1334,26 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
   var streamEl = null;
   var currentStreamText = '';
-  var isAgentMode = false;
+  var currentMode = 'ask';
+  var userSelectedMode = false;
   var isHydrated = false;
   var isUpdatingUI = false;
+
+  function setMode(nextMode) {
+    if (nextMode !== 'ask' && nextMode !== 'plan' && nextMode !== 'agent') {
+      nextMode = 'ask';
+    }
+    currentMode = nextMode;
+    var btns = document.querySelectorAll('#modeSwitch .mode-btn');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.getAttribute('data-mode') === currentMode) {
+        b.classList.add('active');
+      } else {
+        b.classList.remove('active');
+      }
+    }
+  }
 
   var promptHistory = [];
   var promptHistoryIndex = -1;
@@ -1281,6 +1423,14 @@ Execute the planned steps systematically using available tools. Be concise, veri
       doSend();
     }
   });
+  bindClick('customToolsBadge', function() {
+    var inputEl = getInp();
+    if (inputEl) {
+      setMode('ask');
+      inputEl.value = '/tools';
+      doSend();
+    }
+  });
   bindClick('btnSend', function() { doSend(); });
   bindClick('btnAttachFile', function() { window.__agPost('pickFile'); });
 
@@ -1295,17 +1445,20 @@ Execute the planned steps systematically using available tools. Be concise, veri
     }
   });
 
-  bindClick('pillAgent', function() {
-    var agentPill = document.getElementById('pillAgent');
-    isAgentMode = !isAgentMode;
-    if (agentPill) {
-      if (isAgentMode) {
-        agentPill.classList.add('active');
-      } else {
-        agentPill.classList.remove('active');
+  var modeWrap = document.getElementById('modeSwitch');
+  if (modeWrap) {
+    modeWrap.addEventListener('click', function(e) {
+      var target = e.target;
+      if (target && target.nodeType === 3) target = target.parentElement;
+      var btn = target && typeof target.closest === 'function' ? target.closest('.mode-btn') : null;
+      if (btn) {
+        e.preventDefault();
+        e.stopPropagation();
+        userSelectedMode = true;
+        setMode(btn.getAttribute('data-mode'));
       }
-    }
-  });
+    });
+  }
 
   bindClick('btnSaveKey', function() {
     var kIn = getKeyIn();
@@ -1654,21 +1807,28 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
     var selPersona = document.getElementById('selPersona');
     var personaId = selPersona ? selPersona.value : 'supervisor';
-    streamEl = addMsg('assistant', isAgentMode ? ('[' + personaId.toUpperCase() + '] Running tasks & tools...') : 'Thinking...');
+    var statusLabel = 'Thinking...';
+    if (currentMode === 'agent') {
+      statusLabel = '[' + personaId.toUpperCase() + '] Running tasks & tools...';
+    } else if (currentMode === 'plan') {
+      statusLabel = '[PLAN] Inspecting workspace (read-only)...';
+    }
+    streamEl = addMsg('assistant', statusLabel);
 
     var payload = { text: fullText, personaId: personaId };
     if(attachedImages.length > 0){
       payload.images = attachedImages.slice();
     }
 
-    if(!isAgentMode){
+    if(currentMode === 'ask'){
       if(text.charAt(0) === '/'){
         var sp = text.indexOf(' ');
         payload.slash = sp > 0 ? text.substring(1, sp) : text.substring(1);
       }
     }
 
-    window.__agPost(isAgentMode ? 'agent' : 'chat', payload);
+    var ipcType = currentMode === 'agent' ? 'agent' : (currentMode === 'plan' ? 'plan' : 'chat');
+    window.__agPost(ipcType, payload);
 
     if(text){
       if(promptHistory.length === 0 || promptHistory[promptHistory.length - 1] !== text){
@@ -1708,6 +1868,17 @@ Execute the planned steps systematically using available tools. Be concise, veri
             rBadge.textContent = m.ruleCount + ' Rules';
             rBadge.title = m.ruleCount + ' active workspace rules (.agents, .cursor, .windsurf, Copilot, Claude)';
             rBadge.style.display = m.ruleCount > 0 ? 'inline-block' : 'none';
+          }
+
+          var tBadge = document.getElementById('customToolsBadge');
+          if (tBadge && m.customToolCount !== undefined) {
+            tBadge.textContent = m.customToolCount + ' Tools';
+            tBadge.title = m.customToolCount + ' forged custom tool(s) in .ag/tools/';
+            tBadge.style.display = m.customToolCount > 0 ? 'inline-block' : 'none';
+          }
+
+          if (!userSelectedMode && m.defaultMode) {
+            setMode(m.defaultMode);
           }
 
           var sSession = document.getElementById('selSession');
@@ -1857,9 +2028,13 @@ Execute the planned steps systematically using available tools. Be concise, veri
         card.className = 'approval-card';
         card.id = 'approval-card-' + m.id;
 
+        var risk = String(m.riskLevel || 'exec').toLowerCase();
         var html = '<div class="approval-hdr">' +
           '<span>Approval Required</span>' +
+          '<div style="display:flex;align-items:center;gap:6px;">' +
+          '<span class="risk-badge risk-' + esc(risk) + '">' + esc(risk.toUpperCase()) + '</span>' +
           '<span class="approval-badge">' + esc(m.toolName) + '</span>' +
+          '</div>' +
           '</div>' +
           '<div class="approval-summary">' + esc(m.summary || m.toolName) + '</div>';
 

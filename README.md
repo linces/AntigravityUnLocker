@@ -4,8 +4,8 @@
   <img src="https://img.shields.io/badge/Status-Active-brightgreen?style=for-the-badge&logo=github" alt="Status" />
   <img src="https://img.shields.io/badge/Platform-VS%20Code%20%7C%20Antigravity%20IDE-blue?style=for-the-badge&logo=visualstudiocode" alt="Platform" />
   <img src="https://img.shields.io/badge/Providers-14-purple?style=for-the-badge&logo=openai" alt="Providers" />
-  <img src="https://img.shields.io/badge/Tests-111%20passing-brightgreen?style=for-the-badge&logo=mocha" alt="Tests" />
-  <img src="https://img.shields.io/badge/Version-0.15.0-green?style=for-the-badge" alt="Version" />
+  <img src="https://img.shields.io/badge/Tests-117%20passing-brightgreen?style=for-the-badge&logo=mocha" alt="Tests" />
+  <img src="https://img.shields.io/badge/Version-0.16.0-green?style=for-the-badge" alt="Version" />
   <img src="https://img.shields.io/badge/License-MIT-brightgreen?style=for-the-badge&logo=opensourceinitiative" alt="License" />
 </p>
 
@@ -194,6 +194,12 @@ Para consumo direto pelo AG Universal AI sem necessidade de daemons intermediár
 - **Read-Only Git & Background Processes**: Parameterized `ag_gitStatus`, `ag_gitDiff` (with git-ref injection protection), and `ag_gitLog` via `execFile`, plus `ag_startBackgroundCommand`, `ag_getCommandOutput`, `ag_stopBackgroundCommand`, and `ag_listBackgroundCommands`.
 - **Multi-Root & Persistent Checkpoints**: Unified multi-root addressing (`@folder/path`, folder prefix, or `workspaceFolder`) via `src/tools/workspace-path.ts` and disk-persisted CoW checkpoints (`checkpoints.json` in `context.storageUri`) surviving extension reloads.
 
+### Custom Tool Forge & Execution Modes (`v0.16.0`)
+- **Custom Tool Forge (`src/tools/custom-tool-forge.ts`)**: Declare, preview, hot-reload, test, and remove workspace custom tools (`.ag/tools/*.tool.json`) supporting `shell`, `http`, and `node-script` runtimes via native meta-tools (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`).
+- **Universal `ToolRiskLevel` Policy (`src/tools/tool-risk.ts`)**: Every built-in and custom tool is governed by risk tier (`read`, `write`, `destructive`, `exec`, `network`) with Human-in-the-Loop risk badges and shell/URL safety guards.
+- **Dynamic MCP Server Sync (`src/mcp/server.ts`, `src/mcp/tools.ts`)**: `MCPServer` `tools/list` dynamically mirrors the live `ToolRegistry`, exposing all workspace superpowers and custom forged tools to external MCP clients.
+- **Ask / Plan / Agent Modes (`src/ui/sidebar-webview.ts`)**: Dedicated Sidebar segmented control routing pure chat (`Ask`), strict read-only workspace planning (`Plan`), and full checkpointed execution (`Agent`), plus `/tools` slash command and `AG AI: Reload/List Custom Workspace Tools`.
+
 ### Telemetria & Dashboard Interativo
 - Métricas em tempo real (requisições, taxa de sucesso %, latência ms e uso de tokens).
 - Troca de provedor ativo com 1 clique diretamente no Dashboard (`AG AI: Show Dashboard`).
@@ -223,4 +229,4 @@ Abra a barra lateral de IA e digite `@ag` ou interaja diretamente pelo painel in
 
 ---
 
-**Versão:** 0.15.0 | **Última Revisão:** 2026-11-27 18:10:00
+**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:18:00

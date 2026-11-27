@@ -13,11 +13,13 @@ import { TerminalTools } from './terminal-tools';
 import { WorkspaceTools } from './workspace-tools';
 import { LspTools } from './lsp-tools';
 import { GitTools } from './git-tools';
+import { getBuiltInToolRiskLevel } from './tool-risk';
+import type { CustomToolForge } from './custom-tool-forge';
 import { WorkspaceIndexer } from '../agent/workspace-indexer';
 import type { DomainRulesManager } from '../domains/domain-rules-manager';
 import type { SubagentManager } from '../agent/subagent-manager';
 import type { CheckpointManager } from '../agent/checkpoint-manager';
-import type { AgentRunOptions } from '../agent/approval';
+import type { AgentMode, AgentRunOptions, ToolRiskLevel } from '../agent/approval';
 
 export class ToolRegistry implements vscode.Disposable {
   private disposables: vscode.Disposable[] = [];
@@ -25,6 +27,7 @@ export class ToolRegistry implements vscode.Disposable {
   private domainRulesManager?: DomainRulesManager;
   private subagentManager?: SubagentManager;
   private checkpointManager?: CheckpointManager;
+  private customToolForge?: CustomToolForge;
 
   public readonly fileTools: FileTools;
   public readonly editTools: EditTools;
@@ -42,6 +45,7 @@ export class ToolRegistry implements vscode.Disposable {
       };
       handler: (args: Record<string, unknown>) => Promise<string>;
       serverId?: string;
+      riskLevel?: ToolRiskLevel;
     }
   >();
 
@@ -71,10 +75,19 @@ export class ToolRegistry implements vscode.Disposable {
     this.checkpointManager = manager;
     this.fileTools.setCheckpointManager(manager);
     this.editTools.setCheckpointManager(manager);
+    this.customToolForge?.setCheckpointManager(manager);
+  }
+
+  public setCustomToolForge(forge: CustomToolForge): void {
+    this.customToolForge = forge;
+  }
+
+  public getCustomToolForge(): CustomToolForge | undefined {
+    return this.customToolForge;
   }
 
   /**
-   * Register a dynamic tool (e.g. from an external MCP server).
+   * Register a dynamic tool (from an external MCP server or CustomToolForge).
    */
   public registerDynamicTool(
     definition: {
@@ -82,18 +95,47 @@ export class ToolRegistry implements vscode.Disposable {
       function: { name: string; description: string; parameters: Record<string, unknown> };
     },
     handler: (args: Record<string, unknown>) => Promise<string>,
-    serverId?: string
+    serverId?: string,
+    riskLevel?: ToolRiskLevel
   ): vscode.Disposable {
     const toolName = definition.function.name;
-    this.dynamicTools.set(toolName, { definition, handler, serverId });
-    this.log(`Dynamic MCP tool registered: ${toolName}${serverId ? ` (server: ${serverId})` : ''}`);
+    this.dynamicTools.set(toolName, { definition, handler, serverId, riskLevel });
+    this.log(`Dynamic tool registered: ${toolName}${serverId ? ` (source: ${serverId})` : ''}`);
 
     return {
       dispose: () => {
-        this.dynamicTools.delete(toolName);
-        this.log(`Dynamic MCP tool unregistered: ${toolName}`);
+        const cur = this.dynamicTools.get(toolName);
+        if (cur && cur.handler === handler) {
+          this.dynamicTools.delete(toolName);
+          this.log(`Dynamic tool unregistered: ${toolName}`);
+        }
       },
     };
+  }
+
+  /**
+   * Resolve the effective risk level for any built-in or dynamic tool.
+   */
+  public getToolRiskLevel(toolName: string): ToolRiskLevel {
+    const dyn = this.dynamicTools.get(toolName);
+    if (dyn) {
+      return dyn.riskLevel ?? 'exec';
+    }
+    return getBuiltInToolRiskLevel(toolName);
+  }
+
+  /**
+   * Return tool definitions filtered for the active AgentMode (Plan/Ask keep read-only tools only).
+   */
+  public getToolDefinitionsForMode(mode: AgentMode): Array<{
+    type: 'function';
+    function: { name: string; description: string; parameters: Record<string, unknown> };
+  }> {
+    const all = this.getToolDefinitions();
+    if (mode === 'agent') {
+      return all;
+    }
+    return all.filter((t) => this.getToolRiskLevel(t.function.name) === 'read');
   }
 
   /**
@@ -951,6 +993,126 @@ export class ToolRegistry implements vscode.Disposable {
           },
         },
       },
+      // ─── Custom Tool Forge Meta-Tools ─────────────────────────────────────
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_createCustomTool',
+          description:
+            'Create or update a reusable workspace custom tool in .ag/tools/<name>.tool.json (supports shell, http, or node-script runtimes).',
+          parameters: {
+            type: 'object',
+            properties: {
+              name: {
+                type: 'string',
+                description: 'Custom tool identifier (auto-prefixed with custom_, e.g. "custom_run_smoke").',
+              },
+              description: {
+                type: 'string',
+                description: 'Clear description of what the custom tool does.',
+              },
+              runtime: {
+                type: 'string',
+                enum: ['shell', 'http', 'node-script'],
+                description: 'Execution runtime for the custom tool.',
+              },
+              riskLevel: {
+                type: 'string',
+                enum: ['read', 'write', 'destructive', 'exec', 'network'],
+                description: 'Security risk classification for approval gating.',
+              },
+              parameters: {
+                type: 'object',
+                description: 'Map of parameter definitions { paramName: { type, description, required } }.',
+              },
+              commandTemplate: {
+                type: 'string',
+                description: 'Shell command template with {{param}} placeholders (for shell runtime).',
+              },
+              urlTemplate: {
+                type: 'string',
+                description: 'HTTP/HTTPS URL template (for http runtime).',
+              },
+              method: {
+                type: 'string',
+                enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+                description: 'HTTP method (for http runtime).',
+              },
+              scriptPath: {
+                type: 'string',
+                description: 'Workspace-relative Node script path (for node-script runtime).',
+              },
+              scriptContent: {
+                type: 'string',
+                description: 'Optional JS script body to write at scriptPath for node-script runtime.',
+              },
+              cwd: {
+                type: 'string',
+                description: 'Optional workspace-relative working directory.',
+              },
+              timeoutMs: {
+                type: 'number',
+                description: 'Optional execution timeout in ms.',
+              },
+            },
+            required: ['name', 'description', 'runtime'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_listCustomTools',
+          description: 'List all workspace custom tools loaded from .ag/tools/*.tool.json.',
+          parameters: {
+            type: 'object',
+            properties: {},
+            required: [],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_testCustomTool',
+          description: 'Execute a forged custom tool with sample arguments and measure timed output.',
+          parameters: {
+            type: 'object',
+            properties: {
+              name: {
+                type: 'string',
+                description: 'Custom tool name (e.g. "custom_run_smoke").',
+              },
+              args: {
+                type: 'object',
+                description: 'Arguments object to pass to the custom tool.',
+              },
+            },
+            required: ['name'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_deleteCustomTool',
+          description: 'Delete a custom tool manifest from .ag/tools/ and unregister it.',
+          parameters: {
+            type: 'object',
+            properties: {
+              name: {
+                type: 'string',
+                description: 'Custom tool name to remove.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: ['name'],
+          },
+        },
+      },
     ];
 
     const dynamic = [...this.dynamicTools.values()].map((d) => d.definition);
@@ -1305,6 +1467,40 @@ export class ToolRegistry implements vscode.Disposable {
           }
           const list = this.checkpointManager.listCheckpoints();
           return JSON.stringify(list, null, 2);
+        }
+
+        case 'ag_createCustomTool': {
+          if (!this.customToolForge) {
+            return 'Error: CustomToolForge is not configured on ToolRegistry.';
+          }
+          return await this.customToolForge.createCustomTool(args);
+        }
+
+        case 'ag_listCustomTools': {
+          if (!this.customToolForge) {
+            return 'Error: CustomToolForge is not configured on ToolRegistry.';
+          }
+          return this.customToolForge.listCustomTools();
+        }
+
+        case 'ag_testCustomTool': {
+          if (!this.customToolForge) {
+            return 'Error: CustomToolForge is not configured on ToolRegistry.';
+          }
+          return await this.customToolForge.testCustomTool(
+            args.name as string,
+            (args.args as Record<string, unknown>) || {}
+          );
+        }
+
+        case 'ag_deleteCustomTool': {
+          if (!this.customToolForge) {
+            return 'Error: CustomToolForge is not configured on ToolRegistry.';
+          }
+          return await this.customToolForge.deleteCustomTool(
+            args.name as string,
+            args.workspaceFolder as string | undefined
+          );
         }
 
         default:

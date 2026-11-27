@@ -1,11 +1,15 @@
 /**
- * AG Universal AI — Human-in-the-Loop Tool Approval Types
+ * AG Universal AI — Human-in-the-Loop Tool Approval & Risk Types
  *
- * Defines approval policies, request payloads, and decision protocols
- * for interactive agent actions and inline diff previews.
+ * Defines risk levels, execution modes (Ask / Plan / Agent), approval policies,
+ * request payloads, and decision protocols for interactive agent actions.
  */
 
 export type ApprovalPolicy = 'interactive' | 'auto-edit' | 'always';
+
+export type ToolRiskLevel = 'read' | 'write' | 'destructive' | 'exec' | 'network';
+
+export type AgentMode = 'ask' | 'plan' | 'agent';
 
 export interface DiffPreviewData {
   filePath: string;
@@ -16,6 +20,7 @@ export interface DiffPreviewData {
 export interface ToolApprovalRequest {
   id: string;
   toolName: string;
+  riskLevel?: ToolRiskLevel;
   args: Record<string, unknown>;
   filePath?: string;
   diff?: DiffPreviewData;
@@ -38,6 +43,11 @@ export interface AgentRunOptions {
    * Override the workspace-level approval policy for this specific run.
    */
   approvalPolicy?: ApprovalPolicy;
+
+  /**
+   * Execution mode controlling read-only vs full mutating tool permissions.
+   */
+  mode?: AgentMode;
 
   /**
    * If true, tools that only perform read operations are executed automatically without confirmation.

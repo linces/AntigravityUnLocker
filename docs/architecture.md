@@ -140,6 +140,11 @@ O AG Universal AI consome os principais servidores MCP da comunidade via `stdio`
 - **Filesystem, Search, LSP & Git (`src/tools/file-tools.ts`, `src/tools/workspace-tools.ts`, `src/tools/lsp-tools.ts`, `src/tools/git-tools.ts`)**: Operações completas de diretórios/arquivos integradas ao `CheckpointManager` e aprovação Human-in-the-Loop (`ag_createDirectory`, `ag_deleteFile`, `ag_moveFile`, `ag_copyFile`, `ag_fileInfo`), grep regex em até 5000 arquivos (`ag_searchWorkspace`, `ag_findFiles`, `ag_listWorkspaces`), inteligência LSP nativa (`ag_findSymbols`, `ag_getDefinition`, `ag_findReferences`, `ag_getHover`) e Git read-only parametrizado (`ag_gitStatus`, `ag_gitDiff`, `ag_gitLog`).
 - **Background Terminal & Checkpoints Persistidos (`src/tools/terminal-tools.ts`, `src/agent/checkpoint-manager.ts`)**: Gerenciamento de processos em segundo plano com ring-buffer e limpeza de árvore de processos no Windows, aliado à persistência de Checkpoints em disco (`checkpoints.json`).
 
+### 4.10 Custom Tool Forge, Risk Governance & Execution Modes Layer (`v0.16.0`)
+- **Universal Risk Evaluator (`src/tools/tool-risk.ts`, `src/agent/approval.ts`)**: Classificação explícita em `read`, `write`, `destructive`, `exec` e `network`, com bloqueio estrito de mutações nos modos `ask` e `plan` (`evaluateToolPolicy`).
+- **Custom Tool Forge (`src/tools/custom-tool-forge.ts`)**: Registro declarativo de ferramentas em `.ag/tools/*.tool.json` (`shell`, `http`, `node-script`) com hot-reload, sanitização anti-injeção e meta-ferramentas (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`).
+- **MCP Registry Sync & Sidebar Modes (`src/mcp/server.ts`, `src/ui/sidebar-webview.ts`)**: Sincronização dinâmica de `tools/list` com o `ToolRegistry` e seletor segmentado `Ask | Plan | Agent` com badges visuais de nível de risco na aprovação.
+
 ---
 
 ## 5. Diretrizes de Segurança & Telemetria
@@ -150,4 +155,4 @@ O AG Universal AI consome os principais servidores MCP da comunidade via `stdio`
 
 ---
 
-**Versão:** 0.15.0 | **Última Revisão:** 2026-11-27 18:10:00
+**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:18:00

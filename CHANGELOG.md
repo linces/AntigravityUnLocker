@@ -5,6 +5,17 @@ All notable changes to the **AG Universal AI** extension will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-11-27
+
+### Added
+- **Universal `ToolRiskLevel` & `AgentMode` Policy Engine** (`src/agent/approval.ts`, `src/tools/tool-risk.ts`): Classified every built-in and dynamic tool into `read`, `write`, `destructive`, `exec`, or `network`, enforcing strict read-only execution in `ask` and `plan` modes and granular `interactive` / `auto-edit` / `always` gating in `agent` mode.
+- **Custom Tool Forge** (`src/tools/custom-tool-forge.ts`): Added declarative workspace tool manifests (`.ag/tools/*.tool.json`) with live file-watcher hot-reload, `shell`, `http`, and `node-script` runtimes, metacharacter/URL/dangerous-command safety checks, and native meta-tools (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`) with Checkpoint CoW & diff previews.
+- **Synced Embedded MCP Server** (`src/mcp/server.ts`, `src/mcp/tools.ts`): Updated `tools/list` via `toMCPToolDefinitions(toolRegistry)` so MCP clients receive all built-in tools plus dynamically forged custom tools in real time.
+- **Sidebar `Ask / Plan / Agent` Modes & Risk Badges** (`src/ui/sidebar-webview.ts`, `src/extension.ts`, `package.json`): Added segmented `Ask | Plan | Agent` selector, dedicated read-only `handlePlan()` flow, `/tools` slash command, `Tools` header counter badge, `riskLevel` badges in approval cards, `ag-universal-ai.agent.defaultMode` setting, and `ag-universal-ai.reloadCustomTools` / `ag-universal-ai.listCustomTools` commands.
+
+### Verified
+- `117 passing` tests (`npm test`, including [test/custom-tool-forge.test.ts](test/custom-tool-forge.test.ts)), zero TypeScript, ESLint, and Anti-Vibe Sentinel violations.
+
 ## [0.15.0] - 2026-11-27
 
 ### Added

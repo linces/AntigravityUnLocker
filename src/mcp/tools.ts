@@ -4,6 +4,8 @@
  * Exposes internal tools as standardized Model Context Protocol (MCP) tool schemas.
  */
 
+import type { ToolRegistry } from '../tools/tool-registry';
+
 export interface MCPToolDefinition {
   name: string;
   description: string;
@@ -12,6 +14,25 @@ export interface MCPToolDefinition {
     properties: Record<string, unknown>;
     required?: string[];
   };
+}
+
+/**
+ * Dynamically project all tools currently registered in ToolRegistry
+ * (built-ins, forged custom tools, and dynamic MCP tools) into MCP schemas.
+ */
+export function toMCPToolDefinitions(toolRegistry: ToolRegistry): MCPToolDefinition[] {
+  return toolRegistry.getToolDefinitions().map((tool) => ({
+    name: tool.function.name,
+    description: tool.function.description,
+    inputSchema: {
+      type: 'object',
+      properties:
+        (tool.function.parameters?.properties as Record<string, unknown>) || {},
+      required: Array.isArray(tool.function.parameters?.required)
+        ? (tool.function.parameters.required as string[])
+        : [],
+    },
+  }));
 }
 
 export function getMCPToolDefinitions(): MCPToolDefinition[] {

@@ -7,7 +7,7 @@
 
 import * as vscode from 'vscode';
 import type { ToolRegistry } from '../tools/tool-registry';
-import { getMCPToolDefinitions } from './tools';
+import { toMCPToolDefinitions } from './tools';
 import { getMCPResources } from './resources';
 
 export interface JSONRPCRequest {
@@ -60,7 +60,7 @@ export class MCPServer implements vscode.Disposable {
               },
               serverInfo: {
                 name: 'ag-universal-ai-mcp',
-                version: '0.1.0',
+                version: '0.16.0',
               },
             },
           };
@@ -70,7 +70,7 @@ export class MCPServer implements vscode.Disposable {
             jsonrpc: '2.0',
             id: request.id,
             result: {
-              tools: getMCPToolDefinitions(),
+              tools: toMCPToolDefinitions(this.toolRegistry),
             },
           };
 

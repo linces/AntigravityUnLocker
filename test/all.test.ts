@@ -20,3 +20,4 @@ import './checkpoint-manager.test';
 import './model-lifecycle.test';
 import './anti-vibe-contract.test';
 import './workspace-superpowers.test';
+import './custom-tool-forge.test';

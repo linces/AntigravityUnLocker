@@ -39,6 +39,7 @@ Your mission is to oversee and coordinate complex tasks with supreme clarity, pr
       'ag_searchWorkspace',
       'ag_findSymbols',
       'ag_gitStatus',
+      'ag_listCustomTools',
     ],
   },
 
@@ -103,6 +104,9 @@ Your specialty is surgical, production-ready code implementation and refactoring
       'ag_startBackgroundCommand',
       'ag_getCommandOutput',
       'ag_stopBackgroundCommand',
+      'ag_listCustomTools',
+      'ag_createCustomTool',
+      'ag_testCustomTool',
     ],
   },
 

@@ -35,6 +35,7 @@ import { SessionManager } from './chat/session-manager';
 import { MCPClientManager } from './mcp/client';
 import { AGDiffProvider } from './ui/diff-provider';
 import { CheckpointManager } from './agent/checkpoint-manager';
+import { CustomToolForge } from './tools/custom-tool-forge';
 
 let outputChannel: vscode.OutputChannel;
 
@@ -107,6 +108,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(checkpointManager);
   toolRegistry.setCheckpointManager(checkpointManager);
 
+  const customToolForge = new CustomToolForge(toolRegistry, outputChannel, checkpointManager);
+  toolRegistry.setCustomToolForge(customToolForge);
+  context.subscriptions.push(customToolForge);
+  customToolForge.initialize().catch((err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    log(`Custom Tool Forge background initialization warning: ${msg}`);
+  });
+
   const agentEngine = new AgentEngine(providerManager, toolRegistry, outputChannel, checkpointManager);
   const agentPlanner = new AgentPlanner(providerManager);
   const _planExecutor = new PlanExecutor(toolRegistry);
@@ -135,7 +144,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     agentPlanner,
     outputChannel,
     domainRulesManager,
-    checkpointManager
+    checkpointManager,
+    customToolForge
   );
   context.subscriptions.push(
     sidebarWebviewProvider,
@@ -378,6 +388,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       vscode.window.showInformationMessage(
         `AG AI: Discovered ${rules.length} rule(s) across .agents, Cursor, Windsurf, Copilot, Claude & Domain repos.`
       );
+    }),
+
+    // Custom Tool Forge Commands
+    vscode.commands.registerCommand('ag-universal-ai.reloadCustomTools', async () => {
+      const loaded = await customToolForge.reloadTools();
+      sidebarWebviewProvider.postStateUpdate();
+      vscode.window.showInformationMessage(
+        `AG AI: Loaded ${loaded.length} custom workspace tool(s) from .ag/tools/*.tool.json.`
+      );
+    }),
+
+    vscode.commands.registerCommand('ag-universal-ai.listCustomTools', async () => {
+      const loaded = customToolForge.getLoadedTools();
+      if (loaded.length === 0) {
+        vscode.window.showInformationMessage(
+          'AG AI: No custom tools found in .ag/tools/*.tool.json.'
+        );
+        return;
+      }
+      const items = loaded.map((t) => ({
+        label: `${t.spec.name} [${t.spec.runtime}]`,
+        description: `risk: ${t.spec.riskLevel} • ${t.filePath}`,
+        detail: t.spec.description,
+      }));
+      await vscode.window.showQuickPick(items, {
+        placeHolder: 'Loaded Custom Workspace Tools (.ag/tools/*.tool.json)',
+      });
     })
   );
 
