@@ -1,47 +1,49 @@
-# Changelog — AG Universal AI
+# Histórico de Alterações (Changelog) — AG Universal AI
 
-All notable changes to the **AG Universal AI** extension will be documented in this file.
+Todas as alterações relevantes da extensão **AG Universal AI** são documentadas neste arquivo.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
+e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
 ## [0.16.0] - 2026-11-27
 
-### Added
-- **Universal `ToolRiskLevel` & `AgentMode` Policy Engine** (`src/agent/approval.ts`, `src/tools/tool-risk.ts`): Classified every built-in and dynamic tool into `read`, `write`, `destructive`, `exec`, or `network`, enforcing strict read-only execution in `ask` and `plan` modes and granular `interactive` / `auto-edit` / `always` gating in `agent` mode.
-- **Custom Tool Forge** (`src/tools/custom-tool-forge.ts`): Added declarative workspace tool manifests (`.ag/tools/*.tool.json`) with live file-watcher hot-reload, `shell`, `http`, and `node-script` runtimes, metacharacter/URL/dangerous-command safety checks, and native meta-tools (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`) with Checkpoint CoW & diff previews.
-- **Synced Embedded MCP Server** (`src/mcp/server.ts`, `src/mcp/tools.ts`): Updated `tools/list` via `toMCPToolDefinitions(toolRegistry)` so MCP clients receive all built-in tools plus dynamically forged custom tools in real time.
-- **Sidebar `Ask / Plan / Agent` Modes & Risk Badges** (`src/ui/sidebar-webview.ts`, `src/extension.ts`, `package.json`): Added segmented `Ask | Plan | Agent` selector, dedicated read-only `handlePlan()` flow, `/tools` slash command, `Tools` header counter badge, `riskLevel` badges in approval cards, `ag-universal-ai.agent.defaultMode` setting, and `ag-universal-ai.reloadCustomTools` / `ag-universal-ai.listCustomTools` commands.
+### Adicionado
+- **Política Universal `ToolRiskLevel` & `AgentMode`** (`src/agent/approval.ts`, `src/tools/tool-risk.ts`): classificação de todas as ferramentas nativas e dinâmicas em `read`, `write`, `destructive`, `exec` e `network`, com bloqueio estrito de mutações nos modos `ask` e `plan` (`[Policy Blocked]`) e controle granular em `agent` (`interactive`, `auto-edit`, `always`).
+- **Custom Tool Forge** (`src/tools/custom-tool-forge.ts`): carregamento declarativo de ferramentas de workspace em `.ag/tools/*.tool.json` com hot-reload automático, runtimes `shell`, `http` e `node-script`, validação anti-injeção de metacaracteres/URLs/comandos perigosos e meta-ferramentas nativas (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`) com Checkpoint CoW e pré-visualização de diff.
+- **Servidor MCP Embarcado Sincronizado** (`src/mcp/server.ts`, `src/mcp/tools.ts`): projeção dinâmica em `tools/list` via `toMCPToolDefinitions(toolRegistry)`, expondo todas as 38 ferramentas nativas e ferramentas forjadas em tempo real.
+- **Modos `Ask / Plan / Agent` & Badges de Risco na Barra Lateral** (`src/ui/sidebar-webview.ts`, `src/extension.ts`, `package.json`): seletor segmentado `Ask | Plan | Agent`, fluxo dedicado somente leitura `handlePlan()`, comando `/tools`, badge `Tools` no cabeçalho, badges de nível de risco nos cards de aprovação, configuração `ag-universal-ai.agent.defaultMode` e comandos `ag-universal-ai.reloadCustomTools` / `ag-universal-ai.listCustomTools`.
 
-### Verified
-- `117 passing` tests (`npm test`, including [test/custom-tool-forge.test.ts](test/custom-tool-forge.test.ts)), zero TypeScript, ESLint, and Anti-Vibe Sentinel violations.
+### Validado
+- `117 passing` testes unitários (`npm test`, incluindo [test/custom-tool-forge.test.ts](test/custom-tool-forge.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
 
 ## [0.15.0] - 2026-11-27
 
-### Added
-- **Unified Multi-Root Workspace Path Resolver** (`src/tools/workspace-path.ts`): Single source of truth for relative, `@folderName/path`, folder-prefixed, and confined absolute paths across single-root and multi-root workspaces, with strict `.git` protection.
-- **Complete Confined Filesystem Tools** (`src/tools/file-tools.ts`, `src/tools/edit-tools.ts`): Added `ag_createDirectory`, `ag_deleteFile` (with Checkpoint CoW subtree capture and diff preview), `ag_moveFile`, `ag_copyFile`, and `ag_fileInfo`, plus auto-parent creation in `ag_writeFile`, line slicing/60K cap in `ag_readFile`, and multi-root depth-limited `ag_listFiles`.
-- **Real Regex Grep & Glob Discovery** (`src/tools/workspace-tools.ts`, `src/agent/workspace-indexer.ts`): Removed the 100-file cap (scanning up to 5000 files via `workspace.fs.readFile` with binary skipping), added `isRegex`, `caseSensitive`, custom `excludes`, `contextLines`, `ag_findFiles`, `ag_listWorkspaces`, and multi-root digest support.
-- **Native LSP Code Intelligence** (`src/tools/lsp-tools.ts`): Added `ag_findSymbols`, `ag_getDefinition` (sanitizing external host paths), `ag_findReferences`, and `ag_getHover`.
-- **Read-Only Git Inspection** (`src/tools/git-tools.ts`): Added `ag_gitStatus`, `ag_gitDiff` (blocking option-injection refs), and `ag_gitLog` via parameterized `execFile`.
-- **Background Terminal Lifecycle** (`src/tools/terminal-tools.ts`): Added `ag_startBackgroundCommand`, `ag_getCommandOutput`, `ag_stopBackgroundCommand` (Windows `/T /F` process-tree cleanup), `ag_listBackgroundCommands`, and configurable `timeoutMs` on `ag_runCommand`.
-- **Persistent Disk Checkpoints** (`src/agent/checkpoint-manager.ts`, `src/extension.ts`): Added `initialize()`, `flush()`, bounded `checkpoints.json` persistence in `context.storageUri`, and safe parent directory recreation on rollback.
-- **Agent Approval & Persona Expansion** (`src/agent/engine.ts`, `src/agent/personas.ts`): Expanded `isMutatingTool`, `auto-edit` gating (`ag_deleteFile`, `ag_startBackgroundCommand`), delete diff previews, and persona `suggestedTools`.
+### Adicionado
+- **Resolvedor Unificado de Caminhos Multi-Root** (`src/tools/workspace-path.ts`): fonte única de verdade para caminhos relativos, prefixo `@pasta/caminho` e caminhos absolutos confinados em workspaces single-root e multi-root, com proteção estrita contra alterações em `.git`.
+- **Ferramentas Completas de Filesystem Confinado** (`src/tools/file-tools.ts`, `src/tools/edit-tools.ts`): adicionadas `ag_createDirectory`, `ag_deleteFile` (recursivo com captura CoW de subárvore e preview de diff), `ag_moveFile`, `ag_copyFile` e `ag_fileInfo`, além de criação automática de diretórios pai em `ag_writeFile`, leitura fatiada e teto de 60K chars em `ag_readFile`, e `ag_listFiles` com `maxDepth` e suporte multi-root.
+- **Grep Regex Real & Descoberta por Glob** (`src/tools/workspace-tools.ts`, `src/agent/workspace-indexer.ts`): remoção do limite de 100 arquivos (varredura de até 5.000 arquivos via `workspace.fs.readFile` com salto de binários), suporte a `isRegex`, `caseSensitive`, `excludes`, `contextLines`, `ag_findFiles`, `ag_listWorkspaces` e resumo multi-root.
+- **Inteligência de Código LSP Nativa** (`src/tools/lsp-tools.ts`): adicionadas `ag_findSymbols`, `ag_getDefinition` (sanitizando caminhos externos), `ag_findReferences` e `ag_getHover`.
+- **Inspeção Git Somente Leitura** (`src/tools/git-tools.ts`): adicionadas `ag_gitStatus`, `ag_gitDiff` (com bloqueio de option injection em `baseRef`) e `ag_gitLog` via `execFile` parametrizado.
+- **Ciclo de Vida de Processos em Background** (`src/tools/terminal-tools.ts`): adicionadas `ag_startBackgroundCommand`, `ag_getCommandOutput`, `ag_stopBackgroundCommand` (limpeza de árvore de processos no Windows com `/T /F`), `ag_listBackgroundCommands` e `timeoutMs` configurável em `ag_runCommand`.
+- **Checkpoints Persistidos em Disco** (`src/agent/checkpoint-manager.ts`, `src/extension.ts`): adicionados `initialize()`, `flush()`, persistência limitada em `checkpoints.json` no `context.storageUri` e recriação segura de diretórios pai durante rollback.
+- **Expansão de Aprovação & Personas** (`src/agent/engine.ts`, `src/agent/personas.ts`): expansão de `isMutatingTool`, gating em `auto-edit` (`ag_deleteFile`, `ag_startBackgroundCommand`), preview de exclusão e `suggestedTools` nas personas.
 
-### Verified
-- `111 passing` tests (`npm test`, including [test/workspace-superpowers.test.ts](test/workspace-superpowers.test.ts)), zero TypeScript, ESLint, and Anti-Vibe Sentinel violations.
+### Validado
+- `111 passing` testes (`npm test`, incluindo [test/workspace-superpowers.test.ts](test/workspace-superpowers.test.ts)), zero erros de TypeScript, ESLint e Anti-Vibe Sentinel.
 
 ## [0.14.0] - 2026-11-27
 
-### Added
-- **Model Lifecycle & Auto-Healing Engine** (`src/providers/model-lifecycle.ts`): Added 8-kind error classification (`retired`, `billing`, `quota`, `rate_limit`, `auth`, `timeout`, `network`, `unknown`), persistent quarantine/exponential cooldown state (`ag.modelLifecycle.records`), live `GET /models` catalog reconciliation, capability-aware replacement ranking, and optional 1-token micro-probes.
-- **Resilient Provider Orchestration**: Added `chatWithResilience()`, `streamWithResilience()`, `reconcileProviderCatalog()`, `auditConfiguredModels()`, `undoLastHeal()`, `onDidHealModel`, and `ag-universal-ai.auditModels` (`AG AI: Audit & Heal Models`), plus `google-gemini` preset and Webview Auto-Heal undo banner (`[Desfazer]`).
-- **6-Layer Transversal Anti-Vibe Sentinel Integration**: Added ESLint Anti-Vibe rules (`eslint.config.mjs`), canonical checker (`scripts/check-vibe.mjs`, `npm run lint:vibe`), runtime UI/CSP contract tests (`test/anti-vibe-contract.test.ts`), and `prepackage` / `vscode:prepublish` release gates.
+### Adicionado
+- **Motor de Ciclo de Vida & Auto-Healing de Modelos** (`src/providers/model-lifecycle.ts`): classificação de falhas em 8 categorias (`retired`, `billing`, `quota`, `rate_limit`, `auth`, `timeout`, `network`, `unknown`), quarentena/cooldown persistente (`ag.modelLifecycle.records`), reconciliação com catálogo `/models` ao vivo, ranqueamento de substitutos por capacidade e micro-probe opcional de 1 token.
+- **Orquestração Resiliente de Provedores**: implementados `chatWithResilience()`, `streamWithResilience()`, `reconcileProviderCatalog()`, `auditConfiguredModels()`, `undoLastHeal()`, `onDidHealModel`, comando `ag-universal-ai.auditModels`, preset `google-gemini` e banner de reversão (`Desfazer`) na Barra Lateral.
+- **Integração Anti-Vibe Coding em 6 Camadas**: regras ESLint Anti-Vibe (`eslint.config.mjs`), verificador canônico (`scripts/check-vibe.mjs`, `npm run lint:vibe`), testes de contrato de UI/CSP (`test/anti-vibe-contract.test.ts`) e bloqueio automático em `prepackage` / `vscode:prepublish`.
 
-### Changed & Hardened
-- **Strict Live Discovery**: `OpenAICompatibleAdapter.listModels()` and `ModelDiscoveryService` no longer resurrect retired preset models or fabricate `[Live]` results on failure.
-- **Security & Privacy Hardening**: Removed `'unsafe-inline'` and `'unsafe-eval'` from Sidebar Webview CSP, enforced workspace root confinement in `CheckpointManager.resolveUri()`, stripped residual UI emojis and local filesystem path fallbacks, and removed a non-public internal audit file from repository tracking.
-- **Verified**: `102 passing` tests (`npm test`), zero TypeScript/ESLint/Anti-Vibe violations.
+### Alterado & Endurecido
+- **Descoberta Estrita ao Vivo**: `OpenAICompatibleAdapter.listModels()` e `ModelDiscoveryService` deixam de ressuscitar presets obsoletos ou simular respostas `[Live]` em falhas.
+- **Endurecimento de Segurança & Privacidade**: remoção de `'unsafe-inline'` e `'unsafe-eval'` da CSP do Webview lateral, confinamento estrito ao workspace em `CheckpointManager.resolveUri()`, remoção de emojis residuais, remoção de fallbacks de caminhos locais e exclusão de arquivo interno não-público do repositório.
+
+### Validado
+- `102 passing` testes (`npm test`), zero violações de TypeScript, ESLint e Anti-Vibe.
 
 ## [0.13.1] - 2026-09-09
 

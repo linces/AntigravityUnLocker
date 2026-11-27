@@ -1,232 +1,260 @@
 # AG Universal AI
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Status-Active-brightgreen?style=for-the-badge&logo=github" alt="Status" />
-  <img src="https://img.shields.io/badge/Platform-VS%20Code%20%7C%20Antigravity%20IDE-blue?style=for-the-badge&logo=visualstudiocode" alt="Platform" />
-  <img src="https://img.shields.io/badge/Providers-14-purple?style=for-the-badge&logo=openai" alt="Providers" />
-  <img src="https://img.shields.io/badge/Tests-117%20passing-brightgreen?style=for-the-badge&logo=mocha" alt="Tests" />
-  <img src="https://img.shields.io/badge/Version-0.16.0-green?style=for-the-badge" alt="Version" />
-  <img src="https://img.shields.io/badge/License-MIT-brightgreen?style=for-the-badge&logo=opensourceinitiative" alt="License" />
+  <img src="https://img.shields.io/badge/Status-Ativo-16a34a?style=for-the-badge&logo=github" alt="Status" />
+  <img src="https://img.shields.io/badge/Plataforma-VS%20Code%20%7C%20Antigravity%20IDE-0284c7?style=for-the-badge&logo=visualstudiocode" alt="Plataforma" />
+  <img src="https://img.shields.io/badge/Provedores-14%20%2B%20Custom-2563eb?style=for-the-badge&logo=openai" alt="Provedores" />
+  <img src="https://img.shields.io/badge/Ferramentas-38%20Nativas-0f766e?style=for-the-badge" alt="Ferramentas" />
+  <img src="https://img.shields.io/badge/Testes-117%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
+  <img src="https://img.shields.io/badge/Versao-0.16.0-1d4ed8?style=for-the-badge" alt="Versão" />
+  <img src="https://img.shields.io/badge/Licenca-MIT-334155?style=for-the-badge&logo=opensourceinitiative" alt="Licença" />
 </p>
 
-<p align="center">
-  <b>A powerful, multi-provider AI coding assistant & agent engine for VS Code & Antigravity IDE.</b><br />
-  Workspace Checkpointing & Time-Travel Rollback, Runtime Model Auto-Discovery, Parallel Subagents & Swarm Delegation, Human-in-the-Loop Diff Approval, Universal Rules, and Direct MCP.
-</p>
+Assistente de codificação, gateway de IA multi-provedor e motor agêntico autônomo para **VS Code** e **Antigravity IDE** — operando integralmente em arquitetura **Single Core** no Extension Host, com **14 provedores nativos (+ endpoint customizado)**, **38 ferramentas nativas**, **Custom Tool Forge** (`.ag/tools/`), **Checkpoints CoW persistidos em disco**, **Auto-Healing de modelos** e **MCP bidirecional (`stdio` e `SSE`)**.
 
 > [!IMPORTANT]
-> **AG Universal AI** operates as a unified Single Core engine inside VS Code / Antigravity IDE. It connects directly to official and open-source Model Context Protocol (MCP) servers (stdio JSON-RPC) and integrates an embedded multi-provider AI Gateway and multi-agent harness.
+> **Arquitetura Single Core & Zero Telemetria Externa**: todo o roteamento de modelos, controle de segredos (`SecretStorage`), histórico de sessões, checkpoints e servidores MCP rodam localmente dentro da extensão — sem daemons intermediários ou envio de métricas para terceiros.
 
 ---
 
-## 🏛️ Architecture & Core Vision (SSOT)
+## Sumário
 
-The platform consolidates AI capabilities directly into the VS Code extension host:
+1. [Arquitetura Single Core](#arquitetura-single-core)
+2. [Provedores Suportados (14 Nativos + Customizado)](#provedores-suportados-14-nativos--customizado)
+3. [Modos de Execução e Governança de Risco](#modos-de-execução-e-governança-de-risco)
+4. [Catálogo de Ferramentas (38 Nativas + Custom Tool Forge)](#catálogo-de-ferramentas-38-nativas--custom-tool-forge)
+5. [Principais Recursos](#principais-recursos)
+6. [Início Rápido](#início-rápido)
+7. [Comandos e Configurações](#comandos-e-configurações)
+8. [Documentação Técnica](#documentação-técnica)
+9. [Licença](#licença)
+
+---
+
+## Arquitetura Single Core
 
 ```text
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                          AG Universal AI (VS Code / IDE)                    │
-│                                                                             │
-│  ┌─────────────────────────┐  ┌─────────────────────┐  ┌─────────────────┐ │
-│  │   UI & Interaction      │  │  Embedded AI        │  │  Embedded       │ │
-│  │   - Sidebar Webview     │  │  Gateway Layer      │  │  SynAI Agents   │ │
-│  │   - Native Chat (@ag)   │  │  - Model Router     │  │  - Supervisor   │ │
-│  │   - Ghost Text (FIM)    │  │  - Fallback Chain   │  │  - Planner      │ │
-│  │   - Interactive Diff    │  │  - Token / Cost     │  │  - Code / Review│ │
-│  └────────────┬────────────┘  └──────────┬──────────┘  └────────┬────────┘ │
-│               │                          │                      │          │
-│               └──────────────────────────┼──────────────────────┘          │
-│                                          │                                 │
-│                   ┌──────────────────────┴───────────────────┐             │
-│                   │      Direct MCP Client Engine (stdio)    │             │
-│                   │      (JSON-RPC 2.0 / Dynamic Tools)      │             │
-│                   └──────────────────────┬───────────────────┘             │
-└──────────────────────────────────────────┼─────────────────────────────────┘
-                                           │
-         ┌─────────────────────────────────┴────────────────────────────────┐
-         │                                                                  │
-         ▼                                                                  ▼
-┌─────────────────────────────────────────┐    ┌──────────────────────────────────────────┐
-│   MCPs Oficiais / Open-Source (Direto)  │    │     Provedores de IA Direct Client       │
-│ ─────────────────────────────────────── │    │ ──────────────────────────────────────── │
-│ • Filesystem & Git (Local Workspace)    │    │ • Ollama / LM Studio (Local)             │
-│ • PostgreSQL / MySQL / SQLite (DB)      │    │ • OpenAI / Anthropic / Gemini (Cloud)    │
-│ • Playwright (Browser Automation)       │    │ • Groq / DeepSeek / Qwen / GLM (Cloud)   │
-│ • Docker / Kubernetes (Infra)           │    │ • OpenRouter / Together / Fireworks      │
-│ • Fetch / Web Search (HTTP/REST)        │    └──────────────────────────────────────────┘
-│ • Memory / Knowledge Graph (Context)    │
-└─────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                     AG Universal AI (VS Code Extension Host)                 │
+│                                                                              │
+│  ┌───────────────────────┐  ┌─────────────────────┐  ┌────────────────────┐ │
+│  │ Interface & Interação │  │ Gateway de IA       │  │ Motor Agêntico     │ │
+│  │ - Barra Lateral       │  │ - 14 Provedores     │  │ - 5 Personas SynAI │ │
+│  │   (Ask | Plan | Agent)│  │ - Auto-Discovery    │  │ - Sub-agentes      │ │
+│  │ - Chat Nativo (@ag)   │  │ - ModelLifecycle    │  │ - 38 Ferramentas   │ │
+│  │ - Ghost Text (FIM)    │  │   (Auto-Heal/Retry) │  │ - CustomToolForge  │ │
+│  │ - Diff Inline         │  │ - Fallback Cruzado  │  │ - Checkpoints CoW  │ │
+│  └───────────┬───────────┘  └──────────┬──────────┘  └─────────┬──────────┘ │
+│              │                         │                       │            │
+│              └─────────────────────────┼───────────────────────┘            │
+│                                        │                                    │
+│             ┌──────────────────────────┴──────────────────────────┐         │
+│             │   MCP Bidirecional (Cliente stdio/SSE + Servidor)    │         │
+│             └──────────────────────────┬──────────────────────────┘         │
+└────────────────────────────────────────┼────────────────────────────────────┘
+                                         │
+         ┌───────────────────────────────┴───────────────────────────────┐
+         ▼                                                               ▼
+┌─────────────────────────────────────────┐   ┌──────────────────────────────────┐
+│  Servidores MCP Externos (Direto)       │   │  Modelos Locais & Nuvem          │
+│ ─────────────────────────────────────── │   │ ──────────────────────────────── │
+│ • Filesystem, Git e GitHub              │   │ • Ollama e LM Studio (Offline)   │
+│ • PostgreSQL / SQLite                   │   │ • OpenAI, Gemini, Groq           │
+│ • Playwright, Fetch, Memory e Docker    │   │ • OpenRouter, DeepSeek, Qwen, GLM│
+└─────────────────────────────────────────┘   └──────────────────────────────────┘
 ```
 
 ---
 
-## 🔌 14 Supported AI Providers (2 Local + 12 Cloud)
+## Provedores Suportados (14 Nativos + Customizado)
 
-| Provider | Type | Default Model | Key Features |
+| Provedor | Tipo | Modelo Padrão | Destaques |
 | :--- | :--- | :--- | :--- |
-| **Ollama** | 🏠 Local | `qwen2.5-coder:14b` | 100% offline, free, auto-model discovery |
-| **LM Studio** | 🏠 Local | `local-model` | GGUF models, free, offline |
-| **OpenAI** | ☁️ Cloud | `gpt-4o` | GPT-4o, o1, o3-mini |
-| **Groq** | ☁️ Cloud | `openai/gpt-oss-120b` | Ultra-fast LPU inference |
-| **OpenRouter** | ☁️ Cloud | `qwen/qwen-2.5-coder-32b-instruct` | Multi-model routing |
-| **DashScope** | ☁️ Cloud | `qwen-max` | Qwen Max, Plus, 2.5 Coder |
-| **Moonshot AI** | ☁️ Cloud | `moonshot-v1-8k` | Kimi K1.5, long context |
-| **DeepSeek** | ☁️ Cloud | `deepseek-chat` | V3, R1 reasoning models |
-| **SiliconFlow** | ☁️ Cloud | `Qwen/Qwen2.5-Coder-32B-Instruct` | High-speed open models |
-| **Together AI** | ☁️ Cloud | `Qwen/Qwen2.5-Coder-32B-Instruct` | Open-source model hosting |
-| **Fireworks AI** | ☁️ Cloud | `accounts/fireworks/models/qwen2p5-coder-32b-instruct` | High-speed function calling |
-| **NVIDIA NIM** | ☁️ Cloud | `mistralai/mistral-large-2-instruct` | Mistral Large 2, Codestral, Gemma |
-| **Z.ai (GLM)** | ☁️ Cloud | `glm-5.2` | GLM-5.2 flagship open-source, 1M context |
-| **Google Gemini** | ☁️ Cloud | `gemini-2.5-flash` | Gemini 2.5 Flash & Pro (OpenAI-compat) |
+| **Ollama** | Local | `qwen2.5-coder:14b` | 100% offline, gratuito, descoberta automática local |
+| **LM Studio** | Local | `local-model` | Execução de modelos GGUF locais via endpoint OpenAI |
+| **OpenAI** | Nuvem | `gpt-4o` | Família GPT-4o, o1 e o3-mini |
+| **Groq** | Nuvem | `openai/gpt-oss-120b` | Inferência ultrarrápida em LPU |
+| **OpenRouter** | Nuvem | `qwen/qwen-2.5-coder-32b-instruct` | Roteamento multi-provedor e modelos `:free` |
+| **DashScope** | Nuvem | `qwen-max` | Qwen Max, Plus e 2.5 Coder |
+| **Moonshot AI** | Nuvem | `moonshot-v1-8k` | Família Kimi e contexto estendido |
+| **DeepSeek** | Nuvem | `deepseek-chat` | DeepSeek V3 e modelos Reasoner (R1 com `<think>`) |
+| **SiliconFlow** | Nuvem | `Qwen/Qwen2.5-Coder-32B-Instruct` | Hospedagem de alta velocidade para modelos abertos |
+| **Together AI** | Nuvem | `Qwen/Qwen2.5-Coder-32B-Instruct` | Modelos open-source e function calling |
+| **Fireworks AI** | Nuvem | `accounts/fireworks/models/qwen2p5-coder-32b-instruct` | Baixa latência e chamada de ferramentas |
+| **NVIDIA NIM** | Nuvem | `mistralai/mistral-large-2-instruct` | Mistral Large 2, Codestral e Gemma |
+| **Z.ai (GLM)** | Nuvem | `glm-5.2` | GLM-5.2 flagship com contexto estendido |
+| **Google Gemini** | Nuvem | `gemini-2.5-flash` | Gemini 2.5 Flash e Pro (compatível OpenAI) |
+| **Customizado** | Híbrido | Configurável | Qualquer servidor compatível com `v1/chat/completions` |
 
 ---
 
-## 📦 Matriz de MCPs Oficiais / Open-Source Recomendados
+## Modos de Execução e Governança de Risco
 
-Para consumo direto pelo AG Universal AI sem necessidade de daemons intermediários:
+A Barra Lateral possui seletor segmentado com **3 modos distintos**, controlados pelo avaliador universal de risco (`src/tools/tool-risk.ts`):
 
-| Categoria | MCP Server | Protocolo | Utilidade Principal |
+| Modo | Finalidade | Ferramentas Permitidas | Checkpoints CoW |
 | :--- | :--- | :--- | :--- |
-| **Filesystem** | `@modelcontextprotocol/server-filesystem` | `stdio` | Acesso seguro e delimitado ao sistema de arquivos |
-| **Git & Versionamento** | `@modelcontextprotocol/server-github` / `git-mcp` | `stdio` | Leitura de repositórios, commits, PRs e histórico Git |
-| **Banco de Dados** | `@modelcontextprotocol/server-postgres` | `stdio` | Inspecionar schemas, executar queries e análises de DB |
-| **Navegação & E2E** | `@modelcontextprotocol/server-playwright` | `stdio` | Automação de browser, screenshots e verificação visual |
-| **Banco Leve / Cache** | `@modelcontextprotocol/server-sqlite` / `server-memory` | `stdio` | Memória de curto/longo prazo para sessões e grafos |
-| **Requisições Web** | `@modelcontextprotocol/server-fetch` | `stdio` | Consumo de documentação web, REST APIs e scraping |
-| **Containers & DevOps**| `docker-mcp` / `k8s-mcp` | `stdio` | Inspeção de containers, logs e comandos Docker |
+| **Ask** | Perguntas e respostas diretas, revisão de trechos e slash commands (`/explain`, `/rules`, `/tools`) | Sem escrita no disco ou execução autônoma | Não aplicável |
+| **Plan** | Inspeção real do código e desenho de plano passo a passo | Somente ferramentas de nível `read` (FS, busca, LSP, Git read-only). Mutações recebem `[Policy Blocked]` | Não cria |
+| **Agent** | Execução autônoma completa de tarefas no workspace | Todas as 38 ferramentas nativas, sub-agentes e ferramentas customizadas | Criado automaticamente a cada execução |
+
+### Classificação Universal (`ToolRiskLevel`) e Políticas de Aprovação
+
+| Nível de Risco | Escopo | `interactive` | `auto-edit` | `always` |
+| :--- | :--- | :--- | :--- | :--- |
+| **`read`** | Leitura de arquivos, busca, LSP, Git read-only, listagem | Automático (`alwaysApproveReadOnly`) | Automático (`alwaysApproveReadOnly`) | Automático |
+| **`write`** | Criação/edição de arquivos, diretórios, `move`/`copy`, criar ferramenta customizada | Solicita confirmação + Diff | Automático | Automático |
+| **`destructive`** | Exclusão (`ag_deleteFile`, `ag_deleteCustomTool`) e rollback | Solicita confirmação + Diff | Solicita confirmação + Diff | Automático |
+| **`exec`** | Comandos foreground/background e teste de ferramentas (`ag_testCustomTool`) | Solicita confirmação | Solicita confirmação | Automático |
+| **`network`** | Ferramentas HTTP declaradas no Custom Tool Forge | Solicita confirmação | Solicita confirmação | Automático |
 
 ---
 
-## ✨ Features Principal
+## Catálogo de Ferramentas (38 Nativas + Custom Tool Forge)
 
-### 🤖 Multi-Provider Chat & Sessões Persistentes (`@ag` Sidebar)
-- Persistência de sessões no `workspaceState` (criar `➕`, alternar `📜`, excluir `🗑️`, limpar `🧹`).
-- **Reasoner UX & Thinking Blocks**: Renderização dinâmica de blocos de raciocínio expansíveis/retráteis (`<details class="think-box">`) para modelos como DeepSeek R1 e Kimi K1.5.
-- **Histórico de Prompts no Terminal-Style**: Navegação de histórico de comandos e prompts no `<textarea>` com `ArrowUp` e `ArrowDown`.
-- Nomeação automática de sessões baseada na mensagem inicial.
-- Qodo & Cursor Style Input Card com seletor de modelos/provedores em tempo real.
-- Slash commands: `/explain`, `/refactor`, `/test`, `/fix`, `/docs`, `/review`.
+Todas as ferramentas impõem confinamento estrito às raízes do workspace (`src/tools/workspace-path.ts`), com suporte transparente a **multi-root** via `@nome-da-pasta/caminho`, prefixo da pasta ou parâmetro `workspaceFolder`, além de bloqueio de acesso a `.git`.
 
-### ⚡ Direct MCP Client Engine (`MCPClientManager`)
-- Conexão nativa JSON-RPC 2.0 (`stdio` e `sse` remoto) a servidores MCP locais e em nuvem (Postgres, Git, Filesystem, Playwright).
-- Suporte a cabeçalhos de autenticação customizados (`headers`) para MCPs remotos.
-- Descoberta automática de ferramentas e injeção dinâmica no `ToolRegistry`.
-- Configuração simplificada via `.vscode/mcp.json` ou `ag-universal-ai.mcpServers`.
+| Categoria | Quantidade | Ferramentas Disponíveis |
+| :--- | :---: | :--- |
+| **Arquivos & Edição** | 10 | `ag_readFile`, `ag_writeFile`, `ag_replaceInFile`, `ag_multiReplaceInFile`, `ag_createDirectory`, `ag_deleteFile`, `ag_moveFile`, `ag_copyFile`, `ag_fileInfo`, `ag_listFiles` |
+| **Terminal & Processos** | 5 | `ag_runCommand`, `ag_startBackgroundCommand`, `ag_getCommandOutput`, `ag_stopBackgroundCommand`, `ag_listBackgroundCommands` |
+| **Busca, Workspace & Regras** | 7 | `ag_searchWorkspace` (regex real em até 5.000 arquivos + linhas de contexto), `ag_findFiles`, `ag_listWorkspaces`, `ag_getSelection`, `ag_getDiagnostics`, `ag_workspaceDigest`, `ag_getWorkspaceRules` |
+| **LSP Nativo (VS Code)** | 4 | `ag_findSymbols`, `ag_getDefinition` (sanitiza caminhos externos), `ag_findReferences`, `ag_getHover` |
+| **Git Somente Leitura** | 3 | `ag_gitStatus`, `ag_gitDiff` (com proteção contra option injection em `baseRef`), `ag_gitLog` |
+| **Sub-agentes & Swarm** | 2 | `ag_delegateTask`, `ag_delegateParallelTasks` |
+| **Checkpoints CoW** | 3 | `ag_createCheckpoint`, `ag_rollbackToCheckpoint`, `ag_listCheckpoints` |
+| **Custom Tool Forge** | 4 | `ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool` |
 
-### 🔍 Visualização Interativa de Diff (`AGDiffProvider`)
-- Pré-visualização side-by-side com `vscode.diff` e esquema virtual `ag-diff://` antes de aplicar modificações em arquivos.
+### Custom Tool Forge (`.ag/tools/*.tool.json`)
 
-### ⚡ Agent Engine & SynAI Multi-Persona Swarm
-- **5 Personas Especializadas**:
-  - 👑 **Supervisor**: Orquestração executiva, síntese e coordenação de metas.
-  - 📋 **Planner**: Decomposição em passos estruturados (`### 📋 Execution Plan`) e arquitetura.
-  - 💻 **Coder**: Implementação cirúrgica com `ag_replaceInFile` e `ag_multiReplaceInFile`.
-  - 🛡️ **Security**: Auditoria de segurança Zero Trust, contenção de path traversal e proteção contra vazamento de PII.
-  - 🔍 **Reviewer**: Validação de qualidade, prevenção de regressões e testes unitários.
-- **Seletor de Personas na UI**: Alternância com 1 clique no Input Card ou chips rápidos (`👑 @supervisor`, `💻 @coder`, `🛡️ @security`).
-- **Workspace Context Indexer (`ag_workspaceDigest`)**: Mapeamento inteligente da topologia do workspace excluindo ruído (`node_modules`, `.git`, `.vsix`).
+O próprio agente (ou o desenvolvedor) pode criar novas ferramentas reutilizáveis para o workspace com hot-reload automático via `FileSystemWatcher` nos runtimes `shell`, `http` ou `node-script`:
 
-### 📜 Universal Domain & Rule Engine (`DomainRulesManager`)
-- **Descoberta Multi-Ecossistema Transparente**: Auto-detecção de diretrizes e regras nos padrões:
-  - 🤖 **Antigravity / Gemini**: `.agents/AGENTS.md`, `AGENTS.md`, `.agents/rules/*.md`, `.gemini/GEMINI.md`, `GEMINI.md`.
-  - ⚡ **Cursor**: `.cursorrules`, `.cursor/rules/*.md`, `.cursor/rules/*.mdc` (com parsing de frontmatter YAML, `description`, `globs` e `alwaysApply`).
-  - 🏄 **Windsurf / Codeium**: `.windsurfrules`, `.windsurf/rules/*.md`.
-  - 🐙 **GitHub Copilot**: `.github/copilot-instructions.md`.
-  - 🧠 **Claude Code**: `CLAUDE.md`, `.claude/rules/*.md`.
-  - 🌐 **Domínios Transversais**: Repositório central com scripts DEE (`ag-universal-ai.domainRepositoryPath`).
-- **Injeção de Contexto & Precedência Ponderada**: Regras agregadas são injetadas automaticamente no System Prompt (`@ag`, Sidebar e `AgentEngine`) respeitando pesos de precedência (`agents` > `cursor` > `windsurf` > `copilot` > `claude` > `transversal-domain`).
-- **Filtro Dinâmico por Globs**: Regras de tecnologia específicas (`*.ts`, `src/api/**/*.ts`, `**/*.tsx`) são avaliadas contra o arquivo aberto no editor ativo em tempo real.
-- **Ferramenta Nativa `ag_getWorkspaceRules`**: Inspeção estruturada e programática para agentes autônomos.
-- **Comandos & Slash Command `/rules`**:
-  - `/rules`: Exibe tabela das regras detectadas diretamente no Chat e Sidebar.
-  - `AG AI: Show Workspace & Domain Rules`: Abre documento Markdown completo com todas as diretivas.
-  - `AG AI: Reload Rules & Domains`: Recarrega as regras em tempo de execução.
-- **Badge Dinâmico na Webview**: Indicador interativo `📜 X Rules` no cabeçalho com tooltip e chip rápido.
+```json
+{
+  "name": "custom_smoke_test",
+  "description": "Executa a suíte de fumaça via Node script com parâmetros tipados",
+  "runtime": "node-script",
+  "riskLevel": "exec",
+  "scriptPath": ".ag/tools/scripts/smoke.js",
+  "parameters": {
+    "target": {
+      "type": "string",
+      "description": "Módulo alvo da verificação",
+      "required": true
+    }
+  }
+}
+```
 
-### 🛡️ Human-in-the-Loop & Visualizador de Diff Inline antes de salvar no disco (estilo Cline/Cursor)
-- **Aprovação Interativa de Mutações**: Ferramentas de escrita e mutação (`ag_writeFile`, `ag_replaceInFile`, `ag_multiReplaceInFile`) e comandos de shell (`ag_runCommand`) solicitam aprovação humana explícita antes de qualquer alteração no disco.
-- **Pré-visualização Lado a Lado (`🔍 Ver Diff`)**: Cálculo de diff virtual em memória sem tocar no disco (`previewReplace`, `previewMultiReplace`, `previewWriteFile`) e inspeção side-by-side via `AGDiffProvider`.
-- **Ações Granulares na Sidebar**: Cards interativos com botões `✅ Aprovar`, `⏭️ Pular` e opção `Sempre nesta sessão` para auto-aprovação contínua.
-- **Feedback Adaptativo para o LLM**: Quando uma ação é pulada ou recusada, o motivo é injetado como observação no loop do agente para que o modelo formule planos ou abordagens alternativas.
-- **Políticas de Aprovação Configuráveis**: Opções `interactive` (padrão), `auto-edit` ou `always` via configuração `ag-universal-ai.agent.approvalPolicy`.
-- **Execução Automática de Somente Leitura**: Ferramentas de leitura (`ag_readFile`, `ag_listFiles`, `ag_searchWorkspace`, `ag_workspaceDigest`, `ag_getWorkspaceRules`, etc.) são executadas automaticamente sem interrupção.
-
-### 🤖 Sub-agentes Paralelos & Delegação de Tarefas no Swarm (`SubagentManager`)
-- **Delegação Hierárquica Especializada**: O agente orquestrador (Supervisor / Planner) pode delegar missões dedicadas para sub-agentes com personas isoladas (`coder`, `security`, `reviewer`, `planner`) via `ag_delegateTask`.
-- **Execução Concorrente em Paralelo (`ag_delegateParallelTasks`)**: Permite rodar múltiplas tarefas simultaneamente via `Promise.allSettled`, executando por exemplo auditoria de segurança (`security`) em paralelo com revisão de testes unitários (`reviewer`).
-- **Isolamento Total de Contexto**: Cada sub-agente instancia seu próprio histórico de diálogo e ferramentas sem poluir o histórico principal do orquestrador.
-- **Herança de Aprovação Human-in-the-Loop**: Sub-agentes herdam as mesmas políticas de segurança (`approvalPolicy`), exigindo confirmação com diff antes de gravar arquivos.
-- **Prevenção de Recursão Infinita**: Bloqueio rigoroso de profundidade configurável via `ag-universal-ai.agent.maxSubagentDepth` (padrão `2`).
-
-### Auto-Discovery de Modelos em Tempo Real (`ModelDiscoveryService`)
-- **Consulta Dinâmica às APIs**: Varredura direta dos catálogos dos provedores via endpoints `/models` e `/v1/models`, eliminando o problema de modelos descontinuados ou 404 Model Not Found.
-- **Hierarquia de Cache em 3 Níveis**:
-  - *L1 Memória*: Cache RAM de 30 minutos com invalidação por refresh.
-  - *L2 Persistência*: Salvo em `globalState` do VS Code para inicialização instantânea entre sessões.
-  - *L3 Fallback Chain de 5 Camadas*: Live Query -> Inflight Coalescing -> Memory Cache -> Persistent Storage -> Preset Seguro.
-- **Inflight Request Coalescing**: Requisições simultâneas para o mesmo provedor compartilham uma única promessa ativa, prevenindo excesso de tráfego.
-- **Heurísticas Automáticas de Capacidades**: Detecção inteligente de suporte a chamadas de ferramentas (`[Tools]`) e visão (`[Vision]`).
-- **Higienização de Modelos Obsoletos**: Sanitização automática de modelos obsoletos herdados de configurações anteriores (como `nemotron-4-340b-instruct` e `llama-3.1-nemotron-70b-instruct` na NVIDIA NIM), migrando-os automaticamente para modelos atuais válidos (`meta/llama-3.3-70b-instruct`).
-- **Transparência na UI**: Rótulos claros no QuickPick e Sidebar Webview identificando a origem (`[Live]`, `[Cached]`, `[Saved]`, `[Preset]`) e botão de atualização manual (`Refresh Models`).
-
-### Workspace Checkpointing & Time-Travel Rollback (`CheckpointManager`)
-- **Snapshots Copy-on-Write (CoW)**: Captura automática e instantânea do estado original de arquivos antes de qualquer mutação física pelo agente ou ferramentas (`ag_writeFile`, `ag_replaceInFile`, `ag_multiReplaceInFile`).
-- **Reversão com 1 Clique (`Reverter Tarefa`)**: Restaura arquivos modificados para seu conteúdo exato pré-tarefa e remove arquivos temporários ou criados pelo agente.
-- **Inspeção Visual de Mudanças (`Inspecionar Mudanças`)**: Integração com `ag-diff://` para comparar lado a lado o estado original do checkpoint contra as alterações atuais no disco.
-- **Ferramentas Nativas para Agentes**: Suporte a `ag_createCheckpoint`, `ag_rollbackToCheckpoint` e `ag_listCheckpoints` permitindo auto-reversão e salvaguarda em execuções arriscadas.
-- **Comandos no VS Code**: `AG AI: Create Workspace Checkpoint`, `AG AI: Revert Workspace to Checkpoint`, `AG AI: List Workspace Checkpoints`.
-
-### Conformidade Rigorosa Anti-Vibe Coding (Enterprise B2B Standard)
-- **Eliminação Integral de Vibe Coding**: Zero emojis na interface, botões, modais, headers e toasts.
-- **Design System Sóbrio**: Tipografia geométrica limpa, ícones vetoriais SVG inline, superfícies 100% opacas sem glassmorphism distrativo e sombras neutras em `rgba(0,0,0,0.x)`.
-- **Esteira Sentinela Transversal (6 Camadas)**: Aderência integral ao processo canônico Anti-Vibe Coding do domínio transversal `[dev]` ([AGENTS.md](./.agents/AGENTS.md)), com regras no ESLint (`npm run lint`), hook `pre-commit` oficial, auditoria via `npm run lint:vibe`, contrato automatizado de UI em `npm test` e gatekeeper em `prepackage`/`vscode:prepublish`.
-
-### Model Lifecycle, Health Probing & Auto-Healing (`ModelLifecycleManager`)
-- **Zero-Masking Live Catalogs**: `OpenAIAdapter.listModels()` e `ModelDiscoveryService` mantêm estritamente os modelos vivos retornados pela API sem ressuscitar presets obsoletos.
-- **Classificador & Quarentena Inteligente**: Distingue `404/410 Gone` (quarentena 7 dias), `402 Payment Required` (downscale defensivo para `max_tokens: 750` antes de failover), `429/503` (cooldown exponencial 2m → 10m → 30m), `400 tool_use unsupported` (downgrade para fallback JSON sem matar o modelo) e erros de rede/auth.
-- **Auto-Heal + Retry Transparente**: Chat, Stream, Agent Engine, Planner, `@ag` e Inline Completion migram automaticamente para o melhor substituto vivo ranqueado (por capacidades, família e faixa `:free`) e exibem banner com botão **`Desfazer`** na Sidebar.
-- **Auditoria Sob Demanda & Telemetria**: Comando `AG AI: Audit & Heal Models` (`ag-universal-ai.auditModels`), botão **Audit Models** no Dashboard e tabela **Model Health & Quarantine Registry**.
-
-### Workspace Superpowers (`v0.15.0`)
-- **Complete Confined Filesystem**: `ag_createDirectory`, `ag_deleteFile` (recursive with Checkpoint snapshot backup), `ag_moveFile`, `ag_copyFile`, `ag_fileInfo`, auto-parent directory creation on `ag_writeFile`, and depth/noise-controlled `ag_listFiles`.
-- **Real Regex Search & Glob Discovery**: `ag_searchWorkspace` now scans up to 5000 workspace files using `vscode.workspace.fs.readFile` with regex matching (`isRegex`), `caseSensitive`, custom `excludes`, and surrounding `contextLines`, alongside `ag_findFiles` and `ag_listWorkspaces`.
-- **Native LSP Code Intelligence**: `ag_findSymbols` (file outline + workspace query), `ag_getDefinition` (sanitizing external paths), `ag_findReferences`, and `ag_getHover` powered by VS Code Language Servers.
-- **Read-Only Git & Background Processes**: Parameterized `ag_gitStatus`, `ag_gitDiff` (with git-ref injection protection), and `ag_gitLog` via `execFile`, plus `ag_startBackgroundCommand`, `ag_getCommandOutput`, `ag_stopBackgroundCommand`, and `ag_listBackgroundCommands`.
-- **Multi-Root & Persistent Checkpoints**: Unified multi-root addressing (`@folder/path`, folder prefix, or `workspaceFolder`) via `src/tools/workspace-path.ts` and disk-persisted CoW checkpoints (`checkpoints.json` in `context.storageUri`) surviving extension reloads.
-
-### Custom Tool Forge & Execution Modes (`v0.16.0`)
-- **Custom Tool Forge (`src/tools/custom-tool-forge.ts`)**: Declare, preview, hot-reload, test, and remove workspace custom tools (`.ag/tools/*.tool.json`) supporting `shell`, `http`, and `node-script` runtimes via native meta-tools (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`).
-- **Universal `ToolRiskLevel` Policy (`src/tools/tool-risk.ts`)**: Every built-in and custom tool is governed by risk tier (`read`, `write`, `destructive`, `exec`, `network`) with Human-in-the-Loop risk badges and shell/URL safety guards.
-- **Dynamic MCP Server Sync (`src/mcp/server.ts`, `src/mcp/tools.ts`)**: `MCPServer` `tools/list` dynamically mirrors the live `ToolRegistry`, exposing all workspace superpowers and custom forged tools to external MCP clients.
-- **Ask / Plan / Agent Modes (`src/ui/sidebar-webview.ts`)**: Dedicated Sidebar segmented control routing pure chat (`Ask`), strict read-only workspace planning (`Plan`), and full checkpointed execution (`Agent`), plus `/tools` slash command and `AG AI: Reload/List Custom Workspace Tools`.
-
-### Telemetria & Dashboard Interativo
-- Métricas em tempo real (requisições, taxa de sucesso %, latência ms e uso de tokens).
-- Troca de provedor ativo com 1 clique diretamente no Dashboard (`AG AI: Show Dashboard`).
+- **Segurança em tempo de execução**: rejeição de prefixo reservado `ag_*`, bloqueio de comandos shell destrutivos, bloqueio de metacaracteres (`;`, `&&`, `|`, crases, `$()`) na interpolação `{{param}}`, validação de esquema `http://`/`https://` e passagem isolada de argumentos via `AG_TOOL_ARGS` no runtime `node-script`.
 
 ---
 
-## 🚀 Quick Start
+## Principais Recursos
 
-### 1. Configurar Provedor Local ou Cloud
-- **Local (Ollama)**: Baixe [Ollama](https://ollama.com) e execute `ollama pull qwen2.5-coder:14b`.
-- **Cloud**: Abra a Paleta de Comandos (`Ctrl+Shift+P`), execute `AG AI: Set API Key for Provider` ou configure o arquivo `.env` (gitignored).
+### Ciclo de Vida de Modelos, Auto-Discovery & Auto-Healing (`ModelLifecycleManager`)
+- **Descoberta ao vivo sem mascaramento**: consulta `/models` e `/v1/models` em 3 níveis de cache (RAM 30 min, `globalState` persistente e preset seguro), filtrando modelos não-conversacionais (`isChatGenerativeModel`) sem ressuscitar IDs aposentados.
+- **Classificador de falhas em 8 categorias & Quarentena**: diferencia `404/410 Gone` (quarentena de 7 dias), `402 Payment Required` (redução defensiva para `max_tokens: 750` antes de failover), `429/503` (cooldown exponencial `2m -> 10m -> 30m`), `400 tool_use unsupported` (fallback para JSON no prompt) e erros de rede/autenticação.
+- **Auto-Heal + Retry Transparente**: Chat, Stream, `AgentEngine`, Planner, `@ag` e Ghost Text migram automaticamente para o melhor substituto vivo ranqueado (por capacidades, família e opção `:free`) e exibem banner com botão **`Desfazer`** na Barra Lateral.
 
-### 2. Iniciar Chat & Usar Ferramentas
-Abra a barra lateral de IA e digite `@ag` ou interaja diretamente pelo painel interativo.
+### Human-in-the-Loop, Diff Inline & Checkpoints Persistidos em Disco (`CheckpointManager`)
+- **Aprovação antes de mutar o disco**: cards interativos exibem o badge de risco (`READ`, `WRITE`, `DESTRUCTIVE`, `EXEC`, `NETWORK`), botão **`Ver Diff`** lado a lado (`ag-diff://`), **`Aprovar`**, **`Pular`** (injetando o motivo da recusa no loop para replanejamento) e opção **`Sempre nesta sessão`**.
+- **Time-Travel Rollback Copy-on-Write**: captura snapshots apenas antes da primeira mutação de cada arquivo, persiste manifestos limitados em `checkpoints.json` no `context.storageUri` para sobreviver a reinicializações e restaura diretórios/arquivos inteiros ou exclui arquivos recém-criados com 1 clique (**`Reverter Tarefa`**).
+
+### Multi-Persona Swarm (`SynAI`) & Sub-agentes Paralelos (`SubagentManager`)
+- **5 Personas especializadas**: `Supervisor`, `Planner`, `Coder`, `Security` e `Reviewer` selecionáveis na Barra Lateral ou via chips (`@supervisor`, `@coder`, `@security`).
+- **Delegação hierárquica e paralela**: `ag_delegateTask` e `ag_delegateParallelTasks` (`Promise.allSettled`) executam missões com histórico isolado, herdando a política de aprovação ativa e respeitando limite configurável de profundidade (`ag-universal-ai.agent.maxSubagentDepth`).
+
+### Motor Universal de Regras (`DomainRulesManager`)
+- Auto-descoberta e injeção ponderada por precedência: `.agents/AGENTS.md`, `AGENTS.md`, `.gemini/GEMINI.md`, `.cursorrules`, `.cursor/rules/*.mdc` (com `globs` e `alwaysApply`), `.windsurfrules`, `.github/copilot-instructions.md`, `CLAUDE.md` e repositório transversal (`ag-universal-ai.domainRepositoryPath`).
+
+### Protocolo MCP Bidirecional (`MCPClientManager` & `MCPServer`)
+- **Cliente Direto (`stdio` e `SSE`)**: conecta a servidores externos configurados em `.vscode/mcp.json` ou `ag-universal-ai.mcpServers` (com suporte a `headers` customizados para SSE remoto) e registra suas ferramentas dinamicamente.
+- **Servidor Embarcado Sincronizado**: `MCPServer` projeta em tempo real (`toMCPToolDefinitions`) todas as 38 ferramentas nativas mais as ferramentas customizadas criadas no Custom Tool Forge via JSON-RPC 2.0 (`tools/list`, `tools/call`, `resources/list`).
+
+| Categoria | Servidor MCP Recomendado | Transporte | Finalidade |
+| :--- | :--- | :---: | :--- |
+| **Sistema de Arquivos** | `@modelcontextprotocol/server-filesystem` | `stdio` | Acesso delimitado a diretórios externos autorizados |
+| **Git & Repositórios** | `@modelcontextprotocol/server-github` | `stdio` | Leitura de repositórios, issues, commits e PRs |
+| **Banco de Dados** | `@modelcontextprotocol/server-postgres` / `sqlite` | `stdio` | Inspeção de schemas e consultas SQL |
+| **Automação Web** | `@modelcontextprotocol/server-playwright` | `stdio` | Navegação headless, capturas e verificação E2E |
+| **Requisições HTTP** | `@modelcontextprotocol/server-fetch` | `stdio` | Consumo de documentações web e APIs REST |
+
+### Chat Multi-Provedor, UX Reasoner & Conformidade Anti-Vibe (6 Camadas)
+- Sessões persistentes em `workspaceState`, navegação de histórico no `<textarea>` com `ArrowUp`/`ArrowDown`, anexos múltiplos, colagem de imagens do clipboard (`Ctrl+V`), blocos colapsáveis `<details class="think-box">` para `reasoning_content` e barra de CSP estrita sem `unsafe-eval`.
+- **Esteira Sentinela Anti-Vibe (6 Camadas)**: ESLint (`npm run lint`), pre-commit hook oficial (`install_anti_vibe_hook.py` + Barreira 11), scanner estático (`npm run lint:vibe`), testes de contrato de Webview/CSP (`npm test`), gate de governança em `.agents/AGENTS.md` e `prepackage`/`vscode:prepublish` no empacotamento.
 
 ---
 
-## 📖 Documentation
+## Início Rápido
 
-- Architecture Blueprint (SSOT): `./docs/architecture.md`
-- Provider Specification: `./docs/providers.md`
-- Troubleshooting & Incident Resolution: `./docs/troubleshooting.md`
+### 1. Compilar, Validar e Empacotar Localmente
+
+```bash
+npm install
+npx tsc --noEmit && npm run lint && npm test && npm run lint:vibe
+npm run build && npm run package
+```
+
+Para instalar a extensão `.vsix` gerada no VS Code (Windows PowerShell, evitando colisão com `code.py` no `PATH`):
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-0.16.0.vsix --force
+```
+
+Depois execute `Ctrl+Shift+P` -> **`Developer: Reload Window`**.
+
+### 2. Configurar um Provedor Local ou em Nuvem
+- **Local (Ollama)**: instale o [Ollama](https://ollama.com), baixe um modelo (ex.: `ollama pull qwen2.5-coder:14b`) e selecione **Ollama** na Barra Lateral.
+- **Nuvem**: abra `Ctrl+Shift+P`, execute **`AG AI: Set API Key for Provider`** (salvo em `SecretStorage`) ou configure as variáveis locais em um arquivo `.env` ignorado pelo Git.
 
 ---
 
-## 📄 License
+## Comandos e Configurações
+
+### Comandos Principais (`Ctrl+Shift+P`)
+
+| Comando | ID | Função |
+| :--- | :--- | :--- |
+| **Alternar Provedor / Modelo** | `ag-universal-ai.switchProvider`, `switchModel` | Troca provedor ou modelo ativo com status ao vivo |
+| **Auditar & Curar Modelos** | `ag-universal-ai.auditModels` | Verifica modelos aposentados (`GET /models` + micro-probe) e cura ativos |
+| **Executar Agente** | `ag-universal-ai.runAgent` | Gera plano de execução e inicia loop agêntico |
+| **Recarregar / Listar Custom Tools** | `ag-universal-ai.reloadCustomTools`, `listCustomTools` | Recarrega e lista manifestos `.ag/tools/*.tool.json` |
+| **Checkpoints & Rollback** | `createCheckpoint`, `revertCheckpoint`, `listCheckpoints` | Cria, inspeciona e reverte snapshots CoW |
+| **Regras & MCP** | `showRules`, `reloadRules`, `reloadMcpServers` | Inspeciona regras descobertas e reconecta servidores MCP |
+| **Painel de Telemetria** | `ag-universal-ai.showDashboard` | Abre dashboard com métricas locais e registro de saúde dos modelos |
+
+### Configurações Principais (`ag-universal-ai.*`)
+
+| Chave | Padrão | Descrição |
+| :--- | :---: | :--- |
+| `activeProvider` / `activeModel` | `ollama-local` | Provedor e modelo padrão ativos |
+| `fallbackProviders` | `[]` | Lista ordenada de provedores de fallback |
+| `agent.defaultMode` | `ask` | Modo inicial da Barra Lateral (`ask`, `plan`, `agent`) |
+| `agent.approvalPolicy` | `interactive` | Política de aprovação (`interactive`, `auto-edit`, `always`) |
+| `agent.alwaysApproveReadOnly` | `true` | Auto-aprova ferramentas somente leitura |
+| `agent.maxSubagentDepth` | `2` | Profundidade máxima de delegação entre sub-agentes |
+| `modelLifecycle.onDeprecated` | `auto-heal-retry` | Comportamento ao detectar modelo obsoleto (`auto-heal-retry`, `fallback-only`, `prompt-user`) |
+| `modelLifecycle.autoCheckIntervalMinutes` | `60` | Intervalo (min) da reconciliação gratuita `/models` em background |
+| `domainRepositoryPath` / `enableDomainRules` | `""` / `true` | Integração com repositório central de domínios transversais |
+| `mcpServers` | `{}` | Servidores MCP externos (`stdio` ou `sse`) |
 
 ---
 
-**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:18:00
+## Documentação Técnica
+
+- **Blueprint de Arquitetura (SSOT)**: [./docs/architecture.md](./docs/architecture.md)
+- **Provedores Suportados & MCP Direto**: [./docs/providers.md](./docs/providers.md)
+- **Resolução de Problemas & Pós-Morte de Incidentes**: [./docs/troubleshooting.md](./docs/troubleshooting.md)
+- **Auditoria & Roadmap Estratégico**: [./PROJECT_ANALYSIS.md](./PROJECT_ANALYSIS.md)
+- **Histórico de Versões**: [./CHANGELOG.md](./CHANGELOG.md)
+
+---
+
+## Licença
+
+Distribuído sob a licença **MIT**. Consulte o arquivo [./LICENSE](./LICENSE) para detalhes completos.
+
+---
+
+**Versão:** 0.16.0 | **Última Revisão:** 2026-11-27 18:25:00
