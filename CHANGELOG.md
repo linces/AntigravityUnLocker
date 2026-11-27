@@ -5,6 +5,20 @@ Todas as alterações relevantes da extensão **AG Universal AI** são documenta
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [0.17.1] - 2026-11-27
+
+### Corrigido
+- **Inspeção Real de Diff em Checkpoints (`AUD-01`)** (`src/ui/diff-provider.ts`, `src/ui/sidebar-webview.ts`): adicionado `AGDiffProvider.showCheckpointDiff()` comparando `/checkpoint-before/...` (`originalContent`) contra `/checkpoint-after/...` (`currentContent`), além de resolução multi-root via `resolveWorkspacePath`.
+- **Checkpoint Único no `PlanExecutor` & Log do Stream (`AUD-02`)** (`src/agent/executor.ts`, `src/agent/engine.ts`, `src/agent/approval.ts`, `src/extension.ts`, `src/ui/sidebar-webview.ts`): `PlanExecutor.executePlan()` agora gerencia um único checkpoint raiz para todas as etapas do plano (`skipCheckpoint` nas sub-etapas), garantindo rollback completo de planos multi-etapa; `handlePlan`/`handleAgent` preservam o log streaming via `preserveStream: true`.
+- **Proteção de `AbortError` no Inline Completion (`AUD-03`)** (`src/completion/inline-provider.ts`, `src/providers/provider-manager.ts`): ignorado `AbortError`/cancelamento ao digitar antes de registrar falhas ou métricas no `ModelLifecycleManager`, descartado o listener `onCancellationRequested` e adotado `chatWithResilience` com guarda de aborto antecipada.
+- **Estado Explícito de Streaming na Barra Lateral (`AUD-04`)** (`src/ui/sidebar-webview.ts`): removido o reset heurístico prematuro de 15s para `streamEl` em favor da flag explícita `isStreaming`.
+- **MCP Client Multi-Root & Cleanup Windows (`AUD-07`)** (`src/mcp/client.ts`): adicionado `taskkill /T /F` e limpeza de streams no `dispose()`, suporte a `riskLevel` configurável por servidor, leitura de `.vscode/mcp.json` em todos os workspace folders e `clientInfo.version` atualizado para `0.17.1`.
+- **Filtro Ollama (`AUD-08`)** (`src/providers/ollama-adapter.ts`): filtragem de modelos de embedding via `isChatGenerativeModel()` e marcação `supportsReasoning` via `looksLikeReasoningModel()`.
+- **Participante `@ag` & Metadados (`AUD-09`, `AUD-10`)** (`src/chat/participant.ts`, `src/lm/chat-provider.ts`, `src/providers/openai-adapter.ts`, `package.json`): `systemPrompt` enviado com `role: 'system'`, suporte a `/tools`, descarte de listener de cancelamento e alinhamento da URL oficial do repositório.
+
+### Validado
+- `132 passing` testes unitários (`npm test`, incluindo [test/bugfix-v0171.test.ts](test/bugfix-v0171.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+
 ## [0.17.0] - 2026-11-27
 
 ### Adicionado

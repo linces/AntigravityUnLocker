@@ -118,7 +118,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const agentEngine = new AgentEngine(providerManager, toolRegistry, outputChannel, checkpointManager);
   const agentPlanner = new AgentPlanner(providerManager);
-  const planExecutor = new PlanExecutor(toolRegistry);
+  const planExecutor = new PlanExecutor(toolRegistry, checkpointManager);
   const subagentManager = new SubagentManager(providerManager, toolRegistry, outputChannel, checkpointManager);
   toolRegistry.setSubagentManager(subagentManager);
   context.subscriptions.push(agentEngine, subagentManager);
@@ -126,6 +126,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // ─── 8. Chat Participant (@ag) ──────────────────────────────────────────
   const chatParticipant = new AGChatParticipant(lmProvider, providerManager, outputChannel, domainRulesManager);
+  chatParticipant.setToolRegistry(toolRegistry);
   context.subscriptions.push(chatParticipant);
   chatParticipant.register();
 

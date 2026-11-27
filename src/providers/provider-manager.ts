@@ -628,6 +628,9 @@ export class ProviderManager implements vscode.Disposable {
           healEvents,
         };
       } catch (err: unknown) {
+        if (options?.signal?.aborted) {
+          throw err;
+        }
         const latencyMs = Date.now() - startTime;
         const classification = this.lifecycleManager.classifyError(err);
         this.log(`Provider "${currentProvider.id}" (${currentModel}) failed [${classification.kind}]: ${classification.message}`);
@@ -642,10 +645,6 @@ export class ProviderManager implements vscode.Disposable {
           status: 'error',
           errorMessage: classification.message,
         });
-
-        if (options?.signal?.aborted) {
-          throw err;
-        }
 
         // 1. Defensive max_tokens downscale on 402 Payment Required before failing over
         if (

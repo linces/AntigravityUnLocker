@@ -67,6 +67,10 @@ export class AgentEngine implements vscode.Disposable {
     this.checkpointManager = manager;
   }
 
+  public getCheckpointManager(): CheckpointManager | undefined {
+    return this.checkpointManager;
+  }
+
   /**
    * Run an agentic loop: the LLM can call tools iteratively until it produces a final answer.
    */
@@ -159,6 +163,7 @@ export class AgentEngine implements vscode.Disposable {
     if (
       this.checkpointManager &&
       mode === 'agent' &&
+      !options?.skipCheckpoint &&
       (!options?.currentDepth || options.currentDepth === 0) &&
       !runController.signal.aborted
     ) {

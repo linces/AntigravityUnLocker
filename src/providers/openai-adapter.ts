@@ -682,7 +682,7 @@ export class OpenAIAdapter implements ILLMProvider {
       headers['Authorization'] = `Bearer ${this.apiKey}`;
     }
     if (this.id === 'openrouter') {
-      headers['HTTP-Referer'] = 'https://github.com/linces/ag-universal-ai';
+      headers['HTTP-Referer'] = 'https://github.com/linces/AntigravityUnLocker';
       headers['X-Title'] = 'AG Universal AI';
     }
     return headers;

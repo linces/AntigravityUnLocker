@@ -585,3 +585,27 @@ export const TreeItemCollapsibleState = {
   Collapsed: 1,
   Expanded: 2,
 };
+
+export const InlineCompletionItem = class {
+  constructor(public insertText: string, public range?: any) {}
+};
+
+export const LanguageModelChatMessageRole = {
+  User: 1,
+  Assistant: 2,
+};
+
+export const LanguageModelTextPart = class {
+  constructor(public value: string) {}
+};
+
+export const LanguageModelChatMessage = {
+  User: (content: string) => ({
+    role: LanguageModelChatMessageRole.User,
+    content: [new LanguageModelTextPart(content)],
+  }),
+  Assistant: (content: string) => ({
+    role: LanguageModelChatMessageRole.Assistant,
+    content: [new LanguageModelTextPart(content)],
+  }),
+};

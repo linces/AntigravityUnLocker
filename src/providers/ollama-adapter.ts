@@ -9,6 +9,8 @@
 
 import { OpenAIAdapter } from './openai-adapter';
 import type { ProviderConfig, HealthStatus, ModelInfo } from './types';
+import { isChatGenerativeModel } from './model-discovery';
+import { looksLikeReasoningModel } from './model-lifecycle';
 
 export class OllamaAdapter extends OpenAIAdapter {
   private ollamaBaseUrl: string;
@@ -72,15 +74,18 @@ export class OllamaAdapter extends OpenAIAdapter {
         return [];
       }
 
-      return data.models.map((m) => ({
-        id: m.name,
-        name: m.name,
-        vendor: 'ollama',
-        maxInputTokens: 128000,
-        maxOutputTokens: 4096,
-        supportsTools: true,
-        supportsVision: m.name.includes('llava') || m.name.includes('vision'),
-      }));
+      return data.models
+        .filter((m) => isChatGenerativeModel(m.name))
+        .map((m) => ({
+          id: m.name,
+          name: m.name,
+          vendor: 'ollama',
+          maxInputTokens: 128000,
+          maxOutputTokens: 4096,
+          supportsTools: true,
+          supportsVision: /llava|vision|bakllava|moondream|minicpm-v|qwen2\.?5?-?vl|gemma3/i.test(m.name),
+          supportsReasoning: looksLikeReasoningModel(m.name),
+        }));
     } catch {
       return [];
     }

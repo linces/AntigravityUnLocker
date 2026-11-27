@@ -88,23 +88,30 @@ export class AGInlineCompletionProvider
     }
 
     return new Promise<vscode.InlineCompletionItem[] | undefined>((resolve) => {
+      let settled = false;
+      const finish = (items: vscode.InlineCompletionItem[] | undefined): void => {
+        if (settled) {return;}
+        settled = true;
+        cancelSub.dispose();
+        resolve(items);
+      };
+
+      const cancelSub = token.onCancellationRequested(() => {
+        if (this.debounceTimer) {
+          clearTimeout(this.debounceTimer);
+        }
+        finish(undefined);
+      });
+
       this.debounceTimer = setTimeout(async () => {
         if (token.isCancellationRequested) {
-          resolve(undefined);
+          finish(undefined);
           return;
         }
 
         const result = await this.generateCompletion(document, position, token, config);
-        resolve(result);
+        finish(result);
       }, debounceMs);
-
-      // Cancel on token cancellation
-      token.onCancellationRequested(() => {
-        if (this.debounceTimer) {
-          clearTimeout(this.debounceTimer);
-        }
-        resolve(undefined);
-      });
     });
   }
 
@@ -160,7 +167,10 @@ export class AGInlineCompletionProvider
 
       // Create abort controller linked to cancellation
       const abortController = new AbortController();
-      token.onCancellationRequested(() => abortController.abort());
+      const cancelSub =
+        typeof token.onCancellationRequested === 'function'
+          ? token.onCancellationRequested(() => abortController.abort())
+          : { dispose: () => {} };
 
       // Build messages
       const systemPrompt = buildCompletionSystemPrompt(ctx.languageId);
@@ -180,22 +190,34 @@ export class AGInlineCompletionProvider
 
       const startTime = Date.now();
       const promptChars = systemPrompt.length + prompt.length;
+      const hasResilience = typeof (this.providerManager as any).chatWithResilience === 'function';
 
       // Call provider
       try {
-        const response = await provider.chat(request);
-        const completionText = response.choices[0]?.message?.content;
-        const latencyMs = Date.now() - startTime;
+        let response;
+        if (hasResilience) {
+          const resilient = await this.providerManager.chatWithResilience(request, {
+            requireTools: false,
+            signal: abortController.signal,
+          });
+          response = resilient.response;
+        } else {
+          response = await provider.chat(request);
+          const completionTextRaw = response.choices[0]?.message?.content;
+          this.providerManager.recordMetric({
+            providerId: provider.id,
+            model: completionModel,
+            isStream: false,
+            promptTokens: response.usage?.prompt_tokens || Math.ceil(promptChars / 4),
+            completionTokens:
+              response.usage?.completion_tokens ||
+              Math.ceil((typeof completionTextRaw === 'string' ? completionTextRaw.length : 0) / 4),
+            latencyMs: Date.now() - startTime,
+            status: 'success',
+          });
+        }
 
-        this.providerManager.recordMetric({
-          providerId: provider.id,
-          model: completionModel,
-          isStream: false,
-          promptTokens: response.usage?.prompt_tokens || Math.ceil(promptChars / 4),
-          completionTokens: response.usage?.completion_tokens || Math.ceil((typeof completionText === 'string' ? completionText.length : 0) / 4),
-          latencyMs,
-          status: 'success',
-        });
+        const completionText = response.choices[0]?.message?.content;
 
         if (
           !completionText ||
@@ -228,19 +250,26 @@ export class AGInlineCompletionProvider
           ),
         ];
       } catch (err: unknown) {
+        if (this.isAbortError(err, token, abortController.signal)) {
+          return undefined;
+        }
         const msg = err instanceof Error ? err.message : String(err);
-        this.providerManager.lifecycleManager?.recordFailure(provider.id, completionModel, err);
-        this.providerManager.recordMetric({
-          providerId: provider.id,
-          model: completionModel,
-          isStream: false,
-          promptTokens: Math.ceil(promptChars / 4),
-          completionTokens: 0,
-          latencyMs: Date.now() - startTime,
-          status: 'error',
-          errorMessage: msg,
-        });
+        if (!hasResilience) {
+          this.providerManager.lifecycleManager?.recordFailure(provider.id, completionModel, err);
+          this.providerManager.recordMetric({
+            providerId: provider.id,
+            model: completionModel,
+            isStream: false,
+            promptTokens: Math.ceil(promptChars / 4),
+            completionTokens: 0,
+            latencyMs: Date.now() - startTime,
+            status: 'error',
+            errorMessage: msg,
+          });
+        }
         return undefined;
+      } finally {
+        cancelSub.dispose();
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -254,6 +283,20 @@ export class AGInlineCompletionProvider
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
+
+  private isAbortError(
+    err: unknown,
+    token: vscode.CancellationToken,
+    signal: AbortSignal
+  ): boolean {
+    if (token.isCancellationRequested || signal.aborted) {
+      return true;
+    }
+    if (err instanceof Error) {
+      return err.name === 'AbortError' || err.message.toLowerCase().includes('abort');
+    }
+    return false;
+  }
 
   /**
    * Clean up LLM completion output to be suitable for inline insertion.

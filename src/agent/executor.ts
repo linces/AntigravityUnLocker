@@ -11,6 +11,7 @@ import type { ToolRegistry } from '../tools/tool-registry';
 import type { ExecutionPlan, PlanStep } from './planner';
 import type { AgentEngine, AgentResult } from './engine';
 import type { AgentRunOptions } from './approval';
+import type { CheckpointManager } from './checkpoint-manager';
 
 export interface PlanExecutionSummary {
   plan: ExecutionPlan;
@@ -18,7 +19,10 @@ export interface PlanExecutionSummary {
 }
 
 export class PlanExecutor {
-  constructor(private readonly toolRegistry: ToolRegistry) {}
+  constructor(
+    private readonly toolRegistry: ToolRegistry,
+    private readonly checkpointManager?: CheckpointManager
+  ) {}
 
   public startStep(step: PlanStep): void {
     step.status = 'in_progress';
@@ -128,68 +132,91 @@ export class PlanExecutor {
     const stepSummaries: string[] = [];
     let totalIterations = 0;
     let totalCompactions = 0;
+    let rootCheckpointId: string | undefined;
     let lastCheckpointId: string | undefined;
     let aborted = false;
 
-    for (const step of steps) {
-      if (token?.isCancellationRequested || options?.signal?.aborted) {
-        aborted = true;
-        break;
-      }
+    const ckptMgr = this.checkpointManager || agentEngine.getCheckpointManager();
+    const mode = options?.mode || 'agent';
+    if (
+      ckptMgr &&
+      mode === 'agent' &&
+      !options?.skipCheckpoint &&
+      !token?.isCancellationRequested &&
+      !options?.signal?.aborted
+    ) {
+      const cleanGoal = plan.goal.trim().replace(/\r?\n/g, ' ').slice(0, 60);
+      const rootCkpt = ckptMgr.createCheckpoint(`Plan: ${cleanGoal}`, 'agent');
+      rootCheckpointId = rootCkpt.id;
+      emit(`*Checkpoint criado: \`${rootCkpt.id}\` antes de iniciar o plano.*\n\n`);
+    }
 
-      this.startStep(step);
-      emit(`\n[RUNNING] **Step ${step.id}:** ${step.description}\n\n`);
-
-      const priorContext =
-        stepSummaries.length > 0
-          ? `\nCompleted Earlier Steps:\n${stepSummaries.join('\n')}\n`
-          : '';
-
-      const stepPrompt =
-        `Overall Goal: ${plan.goal}\n` +
-        `Strategy: ${plan.rationale}\n` +
-        priorContext +
-        `Current Step ${step.id}: ${step.description}` +
-        (step.toolName ? ` (suggested tool: ${step.toolName})` : '') +
-        (step.expectedOutcome ? `\nExpected Outcome: ${step.expectedOutcome}` : '');
-
-      try {
-        const stepResult = await agentEngine.run(
-          stepPrompt,
-          systemPrompt,
-          stream,
-          token,
-          personaId,
-          {
-            ...options,
-            maxIterations: options?.maxIterations ?? 8,
-          }
-        );
-
-        totalIterations += stepResult.iterations;
-        totalCompactions += stepResult.compactions || 0;
-        if (stepResult.checkpointId) {
-          lastCheckpointId = stepResult.checkpointId;
-        }
-        aggregatedToolCalls.push(...stepResult.toolCalls);
-
-        if (stepResult.aborted) {
-          this.failStep(step, 'Interrupted by user');
-          emit(`\n[FAILED] **Step ${step.id}:** Interrupted by user\n`);
+    try {
+      for (const step of steps) {
+        if (token?.isCancellationRequested || options?.signal?.aborted) {
           aborted = true;
           break;
         }
 
-        const summaryText = stepResult.response || `Completed Step ${step.id}.`;
-        this.completeStep(step, summaryText);
-        stepSummaries.push(`- Step ${step.id}: ${summaryText.slice(0, 300)}`);
-        emit(`\n[DONE] **Step ${step.id}:** Completed\n\n`);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.failStep(step, msg);
-        emit(`\n[FAILED] **Step ${step.id}:** ${msg}\n`);
-        aborted = Boolean(token?.isCancellationRequested || options?.signal?.aborted);
-        break;
+        this.startStep(step);
+        emit(`\n[RUNNING] **Step ${step.id}:** ${step.description}\n\n`);
+
+        const priorContext =
+          stepSummaries.length > 0
+            ? `\nCompleted Earlier Steps:\n${stepSummaries.join('\n')}\n`
+            : '';
+
+        const stepPrompt =
+          `Overall Goal: ${plan.goal}\n` +
+          `Strategy: ${plan.rationale}\n` +
+          priorContext +
+          `Current Step ${step.id}: ${step.description}` +
+          (step.toolName ? ` (suggested tool: ${step.toolName})` : '') +
+          (step.expectedOutcome ? `\nExpected Outcome: ${step.expectedOutcome}` : '');
+
+        try {
+          const stepResult = await agentEngine.run(
+            stepPrompt,
+            systemPrompt,
+            stream,
+            token,
+            personaId,
+            {
+              ...options,
+              maxIterations: options?.maxIterations ?? 8,
+              skipCheckpoint: Boolean(rootCheckpointId) || options?.skipCheckpoint,
+            }
+          );
+
+          totalIterations += stepResult.iterations;
+          totalCompactions += stepResult.compactions || 0;
+          if (stepResult.checkpointId) {
+            lastCheckpointId = stepResult.checkpointId;
+          }
+          aggregatedToolCalls.push(...stepResult.toolCalls);
+
+          if (stepResult.aborted) {
+            this.failStep(step, 'Interrupted by user');
+            emit(`\n[FAILED] **Step ${step.id}:** Interrupted by user\n`);
+            aborted = true;
+            break;
+          }
+
+          const summaryText = stepResult.response || `Completed Step ${step.id}.`;
+          this.completeStep(step, summaryText);
+          stepSummaries.push(`- Step ${step.id}: ${summaryText.slice(0, 300)}`);
+          emit(`\n[DONE] **Step ${step.id}:** Completed\n\n`);
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          this.failStep(step, msg);
+          emit(`\n[FAILED] **Step ${step.id}:** ${msg}\n`);
+          aborted = Boolean(token?.isCancellationRequested || options?.signal?.aborted);
+          break;
+        }
+      }
+    } finally {
+      if (rootCheckpointId && ckptMgr) {
+        ckptMgr.completeCheckpoint(rootCheckpointId);
       }
     }
 
@@ -203,7 +230,7 @@ export class PlanExecutor {
         response: finalResponse,
         toolCalls: aggregatedToolCalls,
         iterations: totalIterations,
-        checkpointId: lastCheckpointId,
+        checkpointId: rootCheckpointId || lastCheckpointId,
         ...(aborted ? { aborted: true } : {}),
         ...(totalCompactions > 0 ? { compactions: totalCompactions } : {}),
       },

@@ -2,13 +2,13 @@
    "name": "ag-universal-ai",
    "displayName": "AG Universal AI",
    "description": "Universal multi-provider AI assistant for VS Code & Antigravity IDE — Code completion, chat, agent workflows, MCP, and tool calling powered by any OpenAI-compatible backend.",
-   "version": "0.17.0",
+   "version": "0.17.1",
    "publisher": "linces",
    "icon": "resources/icons/ag-icon.png",
    "license": "MIT",
    "repository": {
       "type": "git",
-      "url": "https://github.com/linces/ag-universal-ai"
+      "url": "https://github.com/linces/AntigravityUnLocker"
    },
    "engines": {
       "vscode": "^1.85.0"
@@ -79,6 +79,10 @@
                {
                   "name": "rules",
                   "description": "Display all active workspace rules, .agents, .cursor, .windsurf and domain instructions"
+               },
+               {
+                  "name": "tools",
+                  "description": "List active workspace and forged custom tools"
                }
             ]
          }

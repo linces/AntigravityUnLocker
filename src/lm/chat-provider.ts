@@ -39,6 +39,7 @@ export class AGLanguageModelChatProvider implements vscode.Disposable {
   public async sendChatRequest(
     messages: vscode.LanguageModelChatMessage[],
     options: {
+      systemPrompt?: string;
       model?: string;
       temperature?: number;
       maxTokens?: number;
@@ -52,6 +53,9 @@ export class AGLanguageModelChatProvider implements vscode.Disposable {
     }
 
     const chatMessages = this.convertMessages(messages);
+    if (options.systemPrompt && options.systemPrompt.trim()) {
+      chatMessages.unshift({ role: 'system', content: options.systemPrompt });
+    }
     const config = vscode.workspace.getConfiguration('ag-universal-ai');
 
     const request = {

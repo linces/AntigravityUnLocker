@@ -79,4 +79,10 @@ export interface AgentRunOptions {
    * Override maximum loop iterations for this run.
    */
   maxIterations?: number;
+
+  /**
+   * When true, AgentEngine will not create or close its own checkpoint
+   * (used when PlanExecutor manages a single root checkpoint).
+   */
+  skipCheckpoint?: boolean;
 }

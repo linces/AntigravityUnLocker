@@ -356,7 +356,12 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
             const diffProvider = AGDiffProvider.getInstance();
             if (diffProvider) {
               if (diffs.length === 1) {
-                await diffProvider.showDiff(diffs[0].filePath, diffs[0].currentContent);
+                await diffProvider.showCheckpointDiff(
+                  diffs[0].filePath,
+                  diffs[0].originalContent,
+                  diffs[0].currentContent,
+                  `AG AI Checkpoint: ${diffs[0].filePath} (Before -> After)`
+                );
               } else {
                 const pick = await vscode.window.showQuickPick(
                   diffs.map((d) => ({
@@ -366,7 +371,12 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
                   { placeHolder: 'Select file to inspect diff against checkpoint' }
                 );
                 if (pick) {
-                  await diffProvider.showDiff(pick.diff.filePath, pick.diff.currentContent);
+                  await diffProvider.showCheckpointDiff(
+                    pick.diff.filePath,
+                    pick.diff.originalContent,
+                    pick.diff.currentContent,
+                    `AG AI Checkpoint: ${pick.diff.filePath} (Before -> After)`
+                  );
                 }
               }
             }
@@ -655,10 +665,8 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     this.activeAbortController = runAbort;
 
     try {
-      this.post({
-        type: 'chunk',
-        text: `**[Plan Mode — Read-Only | ${persona.name}]** *Inspecting workspace (mutating tools blocked)...*\n\n`,
-      });
+      let streamedLog = `**[Plan Mode — Read-Only | ${persona.name}]** *Inspecting workspace (mutating tools blocked)...*\n\n`;
+      this.post({ type: 'chunk', text: streamedLog });
 
       const activeEd = vscode.window.activeTextEditor;
       const activeFile = activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
@@ -676,10 +684,15 @@ Instructions:
         planSystemPrompt += '\n\n' + rulesPrompt.trim();
       }
 
+      const emitPlanChunk = (chunk: string): void => {
+        streamedLog += chunk;
+        this.post({ type: 'chunk', text: chunk });
+      };
+
       const result = await this.agentEngine.run(
         goal,
         planSystemPrompt,
-        (chunk: string) => this.post({ type: 'chunk', text: chunk }),
+        emitPlanChunk,
         undefined,
         persona.id,
         {
@@ -699,11 +712,13 @@ Instructions:
         latencyMs: Date.now() - startTime,
         status: 'success',
       });
-      await this.sessionManager.addMessage('assistant', result.response, providerId, model);
+      const hasStreamLog = streamedLog.trim().length > 0;
+      const persistedOutput = hasStreamLog ? streamedLog : result.response;
+      await this.sessionManager.addMessage('assistant', persistedOutput, providerId, model);
       if (result.aborted || runAbort.signal.aborted) {
-        this.post({ type: 'aborted', text: result.response });
+        this.post({ type: 'aborted', text: result.response, preserveStream: hasStreamLog });
       } else {
-        this.post({ type: 'done', text: result.response });
+        this.post({ type: 'done', text: result.response, preserveStream: hasStreamLog });
       }
     } catch (err: unknown) {
       if (runAbort.signal.aborted) {
@@ -746,10 +761,8 @@ Instructions:
     this.activeAbortController = runAbort;
 
     try {
-      this.post({
-        type: 'chunk',
-        text: `**[${persona.name} — ${persona.title}]** *Formulating execution plan...*\n\n`,
-      });
+      let streamedLog = `**[${persona.name} — ${persona.title}]** *Formulating execution plan...*\n\n`;
+      this.post({ type: 'chunk', text: streamedLog });
       const plan = await this.agentPlanner.createPlan(goal);
 
       const planSummary = plan.steps
@@ -801,27 +814,35 @@ Execute the planned steps systematically using available tools. Be concise, veri
         },
       };
 
+      const emitAgentChunk = (chunk: string): void => {
+        streamedLog += chunk;
+        this.post({ type: 'chunk', text: chunk });
+      };
+
       let result;
       if (this.planExecutor) {
         const execOut = await this.planExecutor.executePlan(
           plan,
           this.agentEngine,
           agentSystemPrompt,
-          (chunk: string) => this.post({ type: 'chunk', text: chunk }),
+          emitAgentChunk,
           undefined,
           persona.id,
           runOptions
         );
         result = execOut.result;
+        if (!result.aborted && !runAbort.signal.aborted && result.response) {
+          emitAgentChunk(`\n\n---\n${result.response}`);
+        }
       } else {
         const planDisplay = `### Execution Plan (${plan.steps.length} steps)\n*Strategy: ${plan.rationale}*\n\n` +
           plan.steps.map((s) => `• **Step ${s.id}:** ${s.description}`).join('\n') +
           `\n\n---\n*Persona **${persona.name}** executing tasks...*\n\n`;
-        this.post({ type: 'chunk', text: planDisplay });
+        emitAgentChunk(planDisplay);
         result = await this.agentEngine.run(
           goal,
           agentSystemPrompt,
-          (chunk: string) => this.post({ type: 'chunk', text: chunk }),
+          emitAgentChunk,
           undefined,
           persona.id,
           runOptions
@@ -839,16 +860,18 @@ Execute the planned steps systematically using available tools. Be concise, veri
         latencyMs,
         status: 'success',
       });
+      const hasStreamLog = streamedLog.trim().length > 0;
+      const persistedOutput = hasStreamLog ? streamedLog : result.response;
       await this.sessionManager.addMessage(
         'assistant',
-        result.response,
+        persistedOutput,
         providerId,
         model
       );
       if (result.aborted || runAbort.signal.aborted) {
-        this.post({ type: 'aborted', text: result.response });
+        this.post({ type: 'aborted', text: result.response, preserveStream: hasStreamLog });
       } else {
-        this.post({ type: 'done', text: result.response });
+        this.post({ type: 'done', text: result.response, preserveStream: hasStreamLog });
       }
 
       if (result.checkpointId) {
@@ -1862,17 +1885,18 @@ Execute the planned steps systematically using available tools. Be concise, veri
   }
 
   // ─── Send Function ─────────────────────────────────
-  var lastStreamStartTime = 0;
+  var isStreaming = false;
   function setRunningState(running) {
+    isStreaming = Boolean(running);
     var sendBtn = document.getElementById('btnSend');
     var stopBtn = document.getElementById('btnStop');
     if (sendBtn) {
-      sendBtn.style.display = running ? 'none' : 'inline-flex';
+      sendBtn.style.display = isStreaming ? 'none' : 'inline-flex';
       sendBtn.style.opacity = '1';
       sendBtn.textContent = 'Send';
     }
     if (stopBtn) {
-      stopBtn.style.display = running ? 'inline-flex' : 'none';
+      stopBtn.style.display = isStreaming ? 'inline-flex' : 'none';
     }
   }
   function resetSendBtn(){
@@ -1892,15 +1916,10 @@ Execute the planned steps systematically using available tools. Be concise, veri
       return;
     }
 
-    if(streamEl !== null && (Date.now() - lastStreamStartTime > 15000)){
-      console.warn('[AG Webview] Resetting stale stream indicator');
-      streamEl = null;
-    }
-    if(streamEl !== null){
+    if(isStreaming || streamEl !== null){
       console.warn('[AG Webview] Stream in progress, ignoring duplicate send');
       return;
     }
-    lastStreamStartTime = Date.now();
     setRunningState(true);
 
     // Immediately clear input box for high responsiveness
@@ -1971,7 +1990,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       }
       else if(m.type === 'state'){
         isHydrated = true;
-        resetSendBtn();
+        if(!isStreaming){ resetSendBtn(); }
         if(handshakeTimer) clearInterval(handshakeTimer);
         var st = document.getElementById('agWebviewStatus');
         if(st) st.style.display = 'none';
@@ -2107,7 +2126,7 @@ Execute the planned steps systematically using available tools. Be concise, veri
       }
       else if(m.type === 'done'){
         resetSendBtn();
-        var finalText = (m.text || currentStreamText);
+        var finalText = (m.preserveStream && currentStreamText) ? currentStreamText : (m.text || currentStreamText);
         if(streamEl){
           streamEl.innerHTML = md(finalText);
           streamEl = null;
@@ -2138,7 +2157,9 @@ Execute the planned steps systematically using available tools. Be concise, veri
       }
       else if(m.type === 'aborted'){
         resetSendBtn();
-        var stopText = m.text || (currentStreamText ? currentStreamText + String.fromCharCode(10, 10) + '*[Execution stopped by user]*' : '*[Execution stopped by user]*');
+        var stopText = (m.preserveStream && currentStreamText)
+          ? currentStreamText
+          : (m.text || (currentStreamText ? currentStreamText + String.fromCharCode(10, 10) + '*[Execution stopped by user]*' : '*[Execution stopped by user]*'));
         if(streamEl){
           streamEl.innerHTML = md(stopText);
           streamEl = null;

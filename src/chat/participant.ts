@@ -11,6 +11,7 @@ import type { ProviderManager } from '../providers/provider-manager';
 import { buildSystemPrompt, buildSlashCommandPrompt } from './prompt-builder';
 
 import type { DomainRulesManager } from '../domains/domain-rules-manager';
+import type { ToolRegistry } from '../tools/tool-registry';
 
 const PARTICIPANT_ID = 'ag-universal-ai.chat';
 
@@ -19,6 +20,7 @@ export class AGChatParticipant implements vscode.Disposable {
   private disposables: vscode.Disposable[] = [];
   private outputChannel: vscode.OutputChannel;
   private domainRulesManager?: DomainRulesManager;
+  private toolRegistry?: ToolRegistry;
 
   constructor(
     private readonly lmProvider: AGLanguageModelChatProvider,
@@ -32,6 +34,10 @@ export class AGChatParticipant implements vscode.Disposable {
 
   public setDomainRulesManager(manager: DomainRulesManager): void {
     this.domainRulesManager = manager;
+  }
+
+  public setToolRegistry(registry: ToolRegistry): void {
+    this.toolRegistry = registry;
   }
 
   /**
@@ -76,6 +82,29 @@ export class AGChatParticipant implements vscode.Disposable {
       return {};
     }
 
+    if (request.command === 'tools') {
+      const customTools = this.toolRegistry?.getCustomToolForge()?.getLoadedTools() || [];
+      const totalTools = this.toolRegistry ? this.toolRegistry.getToolDefinitions().length : 0;
+      const summary =
+        customTools.length === 0
+          ? `### Workspace Custom Tools (0 loaded | ${totalTools} total tools)\n\nNo custom tools found in \`.ag/tools/*.tool.json\`.`
+          : `### Workspace Custom Tools (${customTools.length} loaded | ${totalTools} total tools)\n\n` +
+            customTools
+              .map(
+                (t) =>
+                  `- \`${t.spec.name}\` [${t.spec.runtime} | risk: ${t.spec.riskLevel}] — ${t.spec.description} (\`${t.filePath}\`)`
+              )
+              .join('\n');
+      stream.markdown(summary);
+      return {};
+    }
+
+    const abortController = new AbortController();
+    const cancelSub =
+      typeof token.onCancellationRequested === 'function'
+        ? token.onCancellationRequested(() => abortController.abort())
+        : { dispose: () => {} };
+
     try {
       // Build message array
       const messages: vscode.LanguageModelChatMessage[] = [];
@@ -85,12 +114,10 @@ export class AGChatParticipant implements vscode.Disposable {
       const activeFilePath = activeEditor ? vscode.workspace.asRelativePath(activeEditor.document.uri) : undefined;
       const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFilePath);
 
-      // System prompt
+      // System prompt passed directly with system role
       const systemPrompt = request.command
         ? buildSlashCommandPrompt(request.command, rulesPrompt)
         : buildSystemPrompt(rulesPrompt);
-
-      messages.push(vscode.LanguageModelChatMessage.User(systemPrompt));
 
       // Include conversation history
       for (const turn of context.history) {
@@ -121,12 +148,9 @@ export class AGChatParticipant implements vscode.Disposable {
       // Show provider info
       stream.markdown(`*Using **${activeProvider.name}** (${activeProvider.config.model})*\n\n`);
 
-      // Create abort controller linked to cancellation token
-      const abortController = new AbortController();
-      token.onCancellationRequested(() => abortController.abort());
-
       // Stream response
       const responseStream = await this.lmProvider.sendChatRequest(messages, {
+        systemPrompt,
         signal: abortController.signal,
       });
 
@@ -137,6 +161,9 @@ export class AGChatParticipant implements vscode.Disposable {
 
       return {};
     } catch (err: unknown) {
+      if (token.isCancellationRequested || abortController.signal.aborted) {
+        return {};
+      }
       const errorMsg = err instanceof Error ? err.message : String(err);
       this.log(`Chat error: ${errorMsg}`);
 
@@ -146,6 +173,8 @@ export class AGChatParticipant implements vscode.Disposable {
       );
 
       return {};
+    } finally {
+      cancelSub.dispose();
     }
   }
 

@@ -5,8 +5,8 @@
   <img src="https://img.shields.io/badge/Plataforma-VS%20Code%20%7C%20Antigravity%20IDE-0284c7?style=for-the-badge&logo=visualstudiocode" alt="Plataforma" />
   <img src="https://img.shields.io/badge/Provedores-14%20%2B%20Custom-2563eb?style=for-the-badge&logo=openai" alt="Provedores" />
   <img src="https://img.shields.io/badge/Ferramentas-38%20Nativas-0f766e?style=for-the-badge" alt="Ferramentas" />
-  <img src="https://img.shields.io/badge/Testes-125%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
-  <img src="https://img.shields.io/badge/Versao-0.17.0-1d4ed8?style=for-the-badge" alt="Versão" />
+  <img src="https://img.shields.io/badge/Testes-132%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
+  <img src="https://img.shields.io/badge/Versao-0.17.1-1d4ed8?style=for-the-badge" alt="Versão" />
   <img src="https://img.shields.io/badge/Licenca-MIT-334155?style=for-the-badge&logo=opensourceinitiative" alt="Licença" />
 </p>
 
@@ -205,7 +205,7 @@ npm run build && npm run package
 Para instalar a extensão `.vsix` gerada no VS Code (Windows PowerShell, evitando colisão com `code.py` no `PATH`):
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-0.17.0.vsix --force
+& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-0.17.1.vsix --force
 ```
 
 Depois execute `Ctrl+Shift+P` -> **`Developer: Reload Window`**.
@@ -255,7 +255,7 @@ Depois execute `Ctrl+Shift+P` -> **`Developer: Reload Window`**.
 - **Blueprint de Arquitetura (SSOT)**: [./docs/architecture.md](./docs/architecture.md)
 - **Provedores Suportados & MCP Direto**: [./docs/providers.md](./docs/providers.md)
 - **Resolução de Problemas & Pós-Morte de Incidentes**: [./docs/troubleshooting.md](./docs/troubleshooting.md)
-- **Auditoria & Roadmap Estratégico**: [./PROJECT_ANALYSIS.md](./PROJECT_ANALYSIS.md)
+- **Auditoria Técnica & Roadmap Canônico (`v0.17.1` / `v1.0.0` / `v1.1.0+`)**: [./PROJECT_ANALYSIS.md](./PROJECT_ANALYSIS.md)
 - **Histórico de Versões**: [./CHANGELOG.md](./CHANGELOG.md)
 
 ---
@@ -266,4 +266,4 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [./LICENSE](./LICENSE) p
 
 ---
 
-**Versão:** 0.17.0 | **Última Revisão:** 2026-11-27 18:32:00
+**Versão:** 0.17.1 | **Última Revisão:** 2026-11-27 18:48:00

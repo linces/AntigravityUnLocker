@@ -6,10 +6,13 @@
  */
 
 import * as vscode from 'vscode';
-import { spawn, ChildProcess } from 'child_process';
+import { spawn, execFile, ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ToolRegistry } from '../tools/tool-registry';
+import type { ToolRiskLevel } from '../agent/approval';
+
+const MCP_CLIENT_VERSION = '0.17.1';
 
 export interface MCPServerConfig {
   command?: string;
@@ -19,6 +22,7 @@ export interface MCPServerConfig {
   transport?: 'stdio' | 'sse';
   url?: string;
   headers?: Record<string, string>;
+  riskLevel?: ToolRiskLevel;
 }
 
 export interface MCPServerStatus {
@@ -118,7 +122,7 @@ class MCPServerProcess implements IMCPServerInstance {
         },
         clientInfo: {
           name: 'ag-universal-ai-client',
-          version: '0.6.0',
+          version: MCP_CLIENT_VERSION,
         },
       });
 
@@ -244,11 +248,31 @@ class MCPServerProcess implements IMCPServerInstance {
 
   public dispose(): void {
     this.cleanupPending(new Error('Server disposing'));
-    if (this.process && !this.process.killed) {
+    if (this.process) {
+      const child = this.process;
+      if (process.platform === 'win32' && child.pid) {
+        try {
+          execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => {});
+        } catch {
+          // ignore taskkill failure
+        }
+      }
+      if (!child.killed) {
+        try {
+          child.kill();
+        } catch {
+          // ignore
+        }
+      }
       try {
-        this.process.kill();
+        child.stdout?.removeAllListeners();
+        child.stderr?.removeAllListeners();
+        child.stdin?.destroy();
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        child.unref();
       } catch {
-        // ignore
+        // ignore stream cleanup failure
       }
       this.process = undefined;
     }
@@ -321,7 +345,7 @@ class MCPSSEServerProcess implements IMCPServerInstance {
         },
         clientInfo: {
           name: 'ag-universal-ai-client',
-          version: '0.8.0',
+          version: MCP_CLIENT_VERSION,
         },
       });
 
@@ -607,7 +631,8 @@ export class MCPClientManager implements vscode.Disposable {
             async (args) => {
               return await server.callTool(tool.name, args);
             },
-            id
+            id,
+            config.riskLevel
           );
 
           this.disposables.push(disposable);
@@ -630,27 +655,29 @@ export class MCPClientManager implements vscode.Disposable {
     const settingsServers = config.get<Record<string, MCPServerConfig>>('mcpServers', {});
     Object.assign(result, settingsServers);
 
-    // 2. File: .vscode/mcp.json or .mcp.json in workspace
+    // 2. File: .vscode/mcp.json or .mcp.json across all workspace folders
     const workspaceFolders = vscode.workspace.workspaceFolders;
     if (workspaceFolders && workspaceFolders.length > 0) {
-      const root = workspaceFolders[0].uri.fsPath;
-      const filePaths = [
-        path.join(root, '.vscode', 'mcp.json'),
-        path.join(root, '.mcp.json'),
-      ];
+      for (const folder of workspaceFolders) {
+        const root = folder.uri.fsPath;
+        const filePaths = [
+          path.join(root, '.vscode', 'mcp.json'),
+          path.join(root, '.mcp.json'),
+        ];
 
-      for (const filePath of filePaths) {
-        if (fs.existsSync(filePath)) {
-          try {
-            const raw = fs.readFileSync(filePath, 'utf-8');
-            const parsed = JSON.parse(raw);
-            const servers = parsed.mcpServers || parsed;
-            if (typeof servers === 'object') {
-              Object.assign(result, servers);
-              this.log(`Loaded MCP servers from ${path.basename(filePath)}`);
+        for (const filePath of filePaths) {
+          if (fs.existsSync(filePath)) {
+            try {
+              const raw = fs.readFileSync(filePath, 'utf-8');
+              const parsed = JSON.parse(raw);
+              const servers = parsed.mcpServers || parsed;
+              if (typeof servers === 'object' && servers !== null) {
+                Object.assign(result, servers);
+                this.log(`Loaded MCP servers from ${folder.name}/${path.basename(filePath)}`);
+              }
+            } catch (e) {
+              this.log(`Error reading ${filePath}: ${e}`);
             }
-          } catch (e) {
-            this.log(`Error reading ${filePath}: ${e}`);
           }
         }
       }

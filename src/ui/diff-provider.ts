@@ -7,6 +7,7 @@
 
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { resolveWorkspacePath } from '../tools/workspace-path';
 
 export const DIFF_SCHEME = 'ag-diff';
 
@@ -50,7 +51,10 @@ export class AGDiffProvider implements vscode.TextDocumentContentProvider, vscod
     }
 
     const cleanPath = filePath.replace(/^[/\\]+/, '');
-    const originalUri = vscode.Uri.joinPath(workspaceFolders[0].uri, cleanPath);
+    const resolved = resolveWorkspacePath(filePath);
+    const originalUri = resolved
+      ? resolved.uri
+      : vscode.Uri.joinPath(workspaceFolders[0].uri, cleanPath);
 
     // Create virtual proposed URI
     const virtualPath = `/${cleanPath}`;
@@ -63,12 +67,51 @@ export class AGDiffProvider implements vscode.TextDocumentContentProvider, vscod
 
     this._onDidChange.fire(proposedUri);
 
-    const diffTitle = title || `AG AI: ${path.basename(filePath)} (Workspace ↔ Proposed)`;
+    const diffTitle = title || `AG AI: ${path.basename(filePath)} (Workspace -> Proposed)`;
 
     await vscode.commands.executeCommand(
       'vscode.diff',
       originalUri,
       proposedUri,
+      diffTitle,
+      { preview: true }
+    );
+  }
+
+  /**
+   * Show side-by-side virtual diff comparing a checkpoint snapshot against current content.
+   */
+  public async showCheckpointDiff(
+    filePath: string,
+    originalContent: string,
+    currentContent: string,
+    title?: string
+  ): Promise<void> {
+    const cleanPath = filePath.replace(/^[/\\]+/, '');
+    const beforePath = `/checkpoint-before/${cleanPath}`;
+    const afterPath = `/checkpoint-after/${cleanPath}`;
+
+    this.contentMap.set(beforePath, originalContent);
+    this.contentMap.set(afterPath, currentContent);
+
+    const beforeUri = vscode.Uri.from({
+      scheme: DIFF_SCHEME,
+      path: beforePath,
+    });
+    const afterUri = vscode.Uri.from({
+      scheme: DIFF_SCHEME,
+      path: afterPath,
+    });
+
+    this._onDidChange.fire(beforeUri);
+    this._onDidChange.fire(afterUri);
+
+    const diffTitle = title || `AG AI Checkpoint: ${path.basename(filePath)} (Before -> After)`;
+
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      beforeUri,
+      afterUri,
       diffTitle,
       { preview: true }
     );
