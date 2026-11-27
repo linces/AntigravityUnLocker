@@ -17,11 +17,13 @@ import { getAllPresets, getPreset } from '../providers/provider-registry';
 import { buildSystemPrompt, buildSlashCommandPrompt } from '../chat/prompt-builder';
 import { AGDiffProvider } from './diff-provider';
 import { getSidebarHtml } from './sidebar-template';
+import { getMentionSuggestions, resolveMentionsInPrompt } from '../chat/mention-resolver';
 import type { DomainRulesManager } from '../domains/domain-rules-manager';
 import type { AgentMode, ToolApprovalRequest, ToolApprovalDecision } from '../agent/approval';
 import type { CheckpointManager } from '../agent/checkpoint-manager';
 import type { CustomToolForge } from '../tools/custom-tool-forge';
 import type { PlanExecutor } from '../agent/executor';
+import type { ProjectMemoryManager } from '../agent/project-memory';
 
 export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private view?: vscode.WebviewView;
@@ -30,6 +32,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
   private checkpointManager?: CheckpointManager;
   private customToolForge?: CustomToolForge;
   private planExecutor?: PlanExecutor;
+  private memoryManager?: ProjectMemoryManager;
   private pendingApprovals = new Map<string, (decision: ToolApprovalDecision) => void>();
   private sessionAutoApprove = false;
   private activeAbortController?: AbortController;
@@ -45,12 +48,14 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
     domainRulesManager?: DomainRulesManager,
     checkpointManager?: CheckpointManager,
     customToolForge?: CustomToolForge,
-    planExecutor?: PlanExecutor
+    planExecutor?: PlanExecutor,
+    memoryManager?: ProjectMemoryManager
   ) {
     this.domainRulesManager = domainRulesManager;
     this.checkpointManager = checkpointManager;
     this.customToolForge = customToolForge;
     this.planExecutor = planExecutor;
+    this.memoryManager = memoryManager;
     this.disposables.push(
       this.providerManager.onDidChangeProvider(() => this.postStateUpdate()),
       this.providerManager.onDidHealModel((event) => {
@@ -93,6 +98,15 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
 
   public setPlanExecutor(executor: PlanExecutor): void {
     this.planExecutor = executor;
+  }
+
+  public setProjectMemoryManager(manager: ProjectMemoryManager): void {
+    this.memoryManager = manager;
+  }
+
+  public async askFromCommand(promptText: string, slash?: string): Promise<void> {
+    await this.handleChat(promptText, slash);
+    this.postStateUpdate();
   }
 
   private cancelPendingApprovals(reason?: string, action: 'skip' | 'abort' = 'skip'): void {
@@ -142,6 +156,11 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
           case 'copyText':
             await vscode.env.clipboard.writeText(String(msg.text || ''));
             break;
+          case 'mentionQuery': {
+            const items = await getMentionSuggestions(String(msg.query || ''), this.toolRegistry);
+            this.post({ type: 'mentionSuggestions', items });
+            break;
+          }
           case 'switchProvider':
             await this.providerManager.setActiveProvider(msg.id);
             break;
@@ -190,6 +209,7 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
               this.activeAbortController.abort();
               this.activeAbortController = undefined;
             }
+            this.toolRegistry.getSubagentManager()?.abortAll();
             this.cancelPendingApprovals('Stopped by user', 'abort');
             this.post({ type: 'aborted' });
             break;
@@ -452,6 +472,20 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         return;
       }
 
+      // Handle slash command /memory
+      if (slash === 'memory' || text.trim().toLowerCase() === '/memory') {
+        const summary = this.memoryManager?.renderMarkdownSummary() ||
+          'No ProjectMemoryManager is configured.';
+        await this.sessionManager.addMessage(
+          'assistant',
+          summary,
+          activeProvider?.id,
+          activeProvider?.config.model
+        );
+        this.post({ type: 'done', text: summary });
+        return;
+      }
+
       const provider = activeProvider;
       if (!provider) {
         this.post({ type: 'done', text: 'No provider active. Select one from the dropdown.' });
@@ -467,12 +501,16 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         return;
       }
 
-      // Determine active file for contextual rules
+      // Determine active file for contextual rules + persistent project memory
       const ed = vscode.window.activeTextEditor;
       const activeFile = ed ? vscode.workspace.asRelativePath(ed.document.uri) : undefined;
       const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
+      const memoryPrompt = this.memoryManager?.getAggregatedMemoryPrompt();
 
       let sysPrompt = slash ? buildSlashCommandPrompt(slash, rulesPrompt) : buildSystemPrompt(rulesPrompt);
+      if (memoryPrompt && memoryPrompt.trim()) {
+        sysPrompt += `\n\n${memoryPrompt.trim()}`;
+      }
       if (personaId) {
         sysPrompt = PersonaRegistry.buildSystemPrompt(personaId, sysPrompt);
       }
@@ -487,6 +525,16 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         } else if (ed.document.getText().length < 20000) {
           ctx += `\nFile: ${rel}:\n\`\`\`${ed.document.languageId}\n${ed.document.getText()}\n\`\`\``;
         }
+      }
+
+      // Resolve @mentions (@file, @folder, @symbol, @git, @problems)
+      try {
+        const mentionResolved = await resolveMentionsInPrompt(text, this.toolRegistry);
+        if (mentionResolved.contextBlock) {
+          ctx += mentionResolved.contextBlock;
+        }
+      } catch (e) {
+        this.log(`Error resolving @mentions: ${e}`);
       }
 
       // Auto-detect folder / workspace analysis request or @workspace mention
@@ -699,6 +747,8 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       const activeEd = vscode.window.activeTextEditor;
       const activeFile = activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
       const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
+      const memoryPrompt = this.memoryManager?.getAggregatedMemoryPrompt();
+      const mentionResolved = await resolveMentionsInPrompt(goal, this.toolRegistry);
 
       let planSystemPrompt = `You are AG Universal AI Operating in Strict READ-ONLY PLAN MODE (${persona.name}).
 Goal: ${goal}
@@ -711,14 +761,21 @@ Instructions:
       if (rulesPrompt && rulesPrompt.trim()) {
         planSystemPrompt += '\n\n' + rulesPrompt.trim();
       }
+      if (memoryPrompt && memoryPrompt.trim()) {
+        planSystemPrompt += '\n\n' + memoryPrompt.trim();
+      }
 
       const emitPlanChunk = (chunk: string): void => {
         streamedLog += chunk;
         this.post({ type: 'chunk', text: chunk });
       };
 
+      const effectiveGoal = mentionResolved.contextBlock
+        ? `${goal}${mentionResolved.contextBlock}`
+        : goal;
+
       const result = await this.agentEngine.run(
-        goal,
+        effectiveGoal,
         planSystemPrompt,
         emitPlanChunk,
         undefined,
@@ -804,6 +861,8 @@ Instructions:
       const activeEd = vscode.window.activeTextEditor;
       const activeFile = activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
       const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
+      const memoryPrompt = this.memoryManager?.getAggregatedMemoryPrompt();
+      const mentionResolved = await resolveMentionsInPrompt(goal, this.toolRegistry);
 
       let agentSystemPrompt = `You are AG Universal AI Autonomous Agent operating under the ${persona.name} persona (${persona.title}).
 Goal: ${goal}
@@ -815,6 +874,12 @@ Execute the planned steps systematically using available tools. Be concise, veri
 
       if (rulesPrompt && rulesPrompt.trim()) {
         agentSystemPrompt += '\n\n' + rulesPrompt.trim();
+      }
+      if (memoryPrompt && memoryPrompt.trim()) {
+        agentSystemPrompt += '\n\n' + memoryPrompt.trim();
+      }
+      if (mentionResolved.contextBlock) {
+        agentSystemPrompt += mentionResolved.contextBlock;
       }
 
       const runOptions = {

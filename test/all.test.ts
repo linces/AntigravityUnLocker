@@ -24,3 +24,4 @@ import './custom-tool-forge.test';
 import './agent-engine-v2.test';
 import './bugfix-v0171.test';
 import './enterprise-v100.test';
+import './frontier-v110.test';

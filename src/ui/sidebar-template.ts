@@ -43,10 +43,15 @@ export function getSidebarBody(params: Omit<SidebarHtmlParams, 'cspSource' | 'no
   </div>
 
   <div class="input-card">
+    <div id="mentionPopup" class="mention-popup" style="display: none;"></div>
     <div class="chips" id="chips">
+      <span class="chip" data-c="@file:">@file</span>
+      <span class="chip" data-c="@git ">@git</span>
+      <span class="chip" data-c="@problems ">@problems</span>
       <span class="chip" data-c="@workspace ">@workspace</span>
       <span class="chip" data-c="/rules ">/rules</span>
       <span class="chip" data-c="/tools ">/tools</span>
+      <span class="chip" data-c="/memory ">/memory</span>
       <span class="chip" data-c="@supervisor ">@supervisor</span>
       <span class="chip" data-c="@coder ">@coder</span>
       <span class="chip" data-c="@security ">@security</span>

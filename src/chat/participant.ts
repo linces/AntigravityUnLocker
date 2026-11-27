@@ -12,6 +12,7 @@ import { buildSystemPrompt, buildSlashCommandPrompt } from './prompt-builder';
 
 import type { DomainRulesManager } from '../domains/domain-rules-manager';
 import type { ToolRegistry } from '../tools/tool-registry';
+import type { ProjectMemoryManager } from '../agent/project-memory';
 
 const PARTICIPANT_ID = 'ag-universal-ai.chat';
 
@@ -21,6 +22,7 @@ export class AGChatParticipant implements vscode.Disposable {
   private outputChannel: vscode.OutputChannel;
   private domainRulesManager?: DomainRulesManager;
   private toolRegistry?: ToolRegistry;
+  private memoryManager?: ProjectMemoryManager;
 
   constructor(
     private readonly lmProvider: AGLanguageModelChatProvider,
@@ -38,6 +40,10 @@ export class AGChatParticipant implements vscode.Disposable {
 
   public setToolRegistry(registry: ToolRegistry): void {
     this.toolRegistry = registry;
+  }
+
+  public setProjectMemoryManager(manager: ProjectMemoryManager): void {
+    this.memoryManager = manager;
   }
 
   /**
@@ -82,6 +88,15 @@ export class AGChatParticipant implements vscode.Disposable {
       return {};
     }
 
+    if (request.command === 'memory') {
+      if (this.memoryManager) {
+        stream.markdown(this.memoryManager.renderMarkdownSummary());
+      } else {
+        stream.markdown('No ProjectMemoryManager is currently configured.');
+      }
+      return {};
+    }
+
     if (request.command === 'tools') {
       const customTools = this.toolRegistry?.getCustomToolForge()?.getLoadedTools() || [];
       const totalTools = this.toolRegistry ? this.toolRegistry.getToolDefinitions().length : 0;
@@ -114,10 +129,14 @@ export class AGChatParticipant implements vscode.Disposable {
       const activeFilePath = activeEditor ? vscode.workspace.asRelativePath(activeEditor.document.uri) : undefined;
       const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFilePath);
 
-      // System prompt passed directly with system role
-      const systemPrompt = request.command
+      // System prompt passed directly with system role (+ project memory)
+      const memoryPrompt = this.memoryManager?.getAggregatedMemoryPrompt();
+      let systemPrompt = request.command
         ? buildSlashCommandPrompt(request.command, rulesPrompt)
         : buildSystemPrompt(rulesPrompt);
+      if (memoryPrompt && memoryPrompt.trim()) {
+        systemPrompt += `\n\n${memoryPrompt.trim()}`;
+      }
 
       // Include conversation history
       for (const turn of context.history) {

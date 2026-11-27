@@ -13,6 +13,7 @@ import type { ToolRiskLevel } from '../agent/approval';
 import type { CheckpointManager } from '../agent/checkpoint-manager';
 import type { ToolRegistry } from './tool-registry';
 import { resolveWorkspacePath, toWorkspaceRelativePath } from './workspace-path';
+import { assertSafeRemoteUrl } from './web-tools';
 
 export type CustomToolRuntime = 'shell' | 'http' | 'node-script';
 
@@ -644,6 +645,14 @@ export class CustomToolForge implements vscode.Disposable {
     }
     if (!/^https?:\/\//i.test(urlInterp.value)) {
       return 'Error: Custom HTTP tool URL must start with http:// or https://.';
+    }
+
+    const allowPrivate = vscode.workspace
+      .getConfiguration('ag-universal-ai')
+      .get<boolean>('security.allowPrivateNetworkCustomTools', false);
+    const ssrfCheck = await assertSafeRemoteUrl(urlInterp.value, { allowPrivate });
+    if (!ssrfCheck.ok) {
+      return `Error: ${ssrfCheck.error}`;
     }
 
     let body: string | undefined;

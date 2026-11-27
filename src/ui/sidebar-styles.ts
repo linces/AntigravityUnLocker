@@ -145,5 +145,15 @@ export function getSidebarCss(): string {
 
       .stop-pill { background: #7f1d1d; color: #ffffff; border: 1px solid #b91c1c; border-radius: 14px; padding: 4px 12px; cursor: pointer; font-weight: 600; font-size: 11px; display: none; align-items: center; gap: 4px; transition: background-color 0.15s ease, border-color 0.15s ease; flex-shrink: 0; }
       .stop-pill:hover { background: #991b1b; border-color: #dc2626; }
+
+      .input-card { position: relative; }
+      .mention-popup { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 4px); max-height: 210px; overflow-y: auto; background: #18202c; border: 1px solid #334155; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); z-index: 50; padding: 4px; display: none; flex-direction: column; gap: 2px; }
+      .mention-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 5px; cursor: pointer; font-size: 11px; color: var(--fg); transition: background-color 0.1s ease, color 0.1s ease; }
+      .mention-item:hover, .mention-item.active { background: #0284c7; color: #ffffff; }
+      .mention-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+      .mention-kind { font-family: monospace; font-size: 9px; font-weight: 700; text-transform: uppercase; padding: 1px 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); color: #93c5fd; flex-shrink: 0; }
+      .mention-item.active .mention-kind, .mention-item:hover .mention-kind { background: rgba(0, 0, 0, 0.25); color: #ffffff; }
+      .mention-label { font-family: var(--vscode-editor-font-family, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .mention-detail { font-size: 10px; opacity: 0.72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
     `;
 }

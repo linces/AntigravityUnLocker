@@ -13,12 +13,14 @@ import { TerminalTools } from './terminal-tools';
 import { WorkspaceTools } from './workspace-tools';
 import { LspTools } from './lsp-tools';
 import { GitTools } from './git-tools';
+import { WebTools } from './web-tools';
 import { getBuiltInToolRiskLevel } from './tool-risk';
 import type { CustomToolForge } from './custom-tool-forge';
 import { WorkspaceIndexer } from '../agent/workspace-indexer';
 import type { DomainRulesManager } from '../domains/domain-rules-manager';
 import type { SubagentManager } from '../agent/subagent-manager';
 import type { CheckpointManager } from '../agent/checkpoint-manager';
+import type { ProjectMemoryCategory, ProjectMemoryManager } from '../agent/project-memory';
 import type { AgentMode, AgentRunOptions, ToolRiskLevel } from '../agent/approval';
 
 export class ToolRegistry implements vscode.Disposable {
@@ -28,6 +30,7 @@ export class ToolRegistry implements vscode.Disposable {
   private subagentManager?: SubagentManager;
   private checkpointManager?: CheckpointManager;
   private customToolForge?: CustomToolForge;
+  private memoryManager?: ProjectMemoryManager;
 
   public readonly fileTools: FileTools;
   public readonly editTools: EditTools;
@@ -35,6 +38,7 @@ export class ToolRegistry implements vscode.Disposable {
   public readonly workspaceTools: WorkspaceTools;
   public readonly lspTools: LspTools;
   public readonly gitTools: GitTools;
+  public readonly webTools: WebTools;
 
   private dynamicTools = new Map<
     string,
@@ -61,6 +65,7 @@ export class ToolRegistry implements vscode.Disposable {
     this.workspaceTools = new WorkspaceTools(outputChannel);
     this.lspTools = new LspTools(outputChannel);
     this.gitTools = new GitTools(outputChannel);
+    this.webTools = new WebTools(outputChannel);
   }
 
   public setDomainRulesManager(manager: DomainRulesManager): void {
@@ -71,11 +76,24 @@ export class ToolRegistry implements vscode.Disposable {
     this.subagentManager = manager;
   }
 
+  public getSubagentManager(): SubagentManager | undefined {
+    return this.subagentManager;
+  }
+
   public setCheckpointManager(manager: CheckpointManager): void {
     this.checkpointManager = manager;
     this.fileTools.setCheckpointManager(manager);
     this.editTools.setCheckpointManager(manager);
     this.customToolForge?.setCheckpointManager(manager);
+    this.memoryManager?.setCheckpointManager(manager);
+  }
+
+  public setProjectMemoryManager(manager: ProjectMemoryManager): void {
+    this.memoryManager = manager;
+  }
+
+  public getProjectMemoryManager(): ProjectMemoryManager | undefined {
+    return this.memoryManager;
   }
 
   public setCustomToolForge(forge: CustomToolForge): void {
@@ -1113,6 +1131,138 @@ export class ToolRegistry implements vscode.Disposable {
           },
         },
       },
+      // ─── Web Fetch (SSRF Guarded Read-Only) ───────────────────────────────
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_webFetch',
+          description:
+            'Fetch a public HTTP/HTTPS web page or JSON documentation endpoint with strict SSRF protection (blocks loopback, private networks, and cloud metadata IPs).',
+          parameters: {
+            type: 'object',
+            properties: {
+              url: {
+                type: 'string',
+                description: 'Public http:// or https:// URL to fetch.',
+              },
+              maxChars: {
+                type: 'number',
+                description: 'Maximum characters to return (default: 16000, max: 40000).',
+              },
+              extractText: {
+                type: 'boolean',
+                description: 'Strip HTML tags and extract readable text when true (default: true).',
+              },
+              timeoutMs: {
+                type: 'number',
+                description: 'Request timeout in milliseconds (default: 15000, max: 30000).',
+              },
+            },
+            required: ['url'],
+          },
+        },
+      },
+      // ─── Persistent Project Memory (.ag/memory/) ──────────────────────────
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_saveMemory',
+          description:
+            'Save or update a persistent project memory entry in .ag/memory/ (decisions, conventions, architecture, troubleshooting) shared across sessions.',
+          parameters: {
+            type: 'object',
+            properties: {
+              key: {
+                type: 'string',
+                description: 'Unique identifier key (e.g. "auth_jwt_convention").',
+              },
+              title: {
+                type: 'string',
+                description: 'Short human-readable title.',
+              },
+              category: {
+                type: 'string',
+                enum: ['architecture', 'convention', 'decision', 'troubleshooting', 'context'],
+                description: 'Memory category.',
+              },
+              content: {
+                type: 'string',
+                description: 'Detailed rule, decision, or architectural note.',
+              },
+              tags: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Optional tags for filtering.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: ['key', 'title', 'content'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_readMemory',
+          description: 'Read a specific persisted project memory entry by key from .ag/memory/.',
+          parameters: {
+            type: 'object',
+            properties: {
+              key: {
+                type: 'string',
+                description: 'Memory key to read.',
+              },
+            },
+            required: ['key'],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_listMemory',
+          description: 'List all persisted project memories in .ag/memory/, optionally filtered by category or search query.',
+          parameters: {
+            type: 'object',
+            properties: {
+              category: {
+                type: 'string',
+                enum: ['architecture', 'convention', 'decision', 'troubleshooting', 'context'],
+                description: 'Optional category filter.',
+              },
+              query: {
+                type: 'string',
+                description: 'Optional keyword filter.',
+              },
+            },
+            required: [],
+          },
+        },
+      },
+      {
+        type: 'function' as const,
+        function: {
+          name: 'ag_deleteMemory',
+          description: 'Delete a persisted project memory entry from .ag/memory/ by key.',
+          parameters: {
+            type: 'object',
+            properties: {
+              key: {
+                type: 'string',
+                description: 'Memory key to delete.',
+              },
+              workspaceFolder: {
+                type: 'string',
+                description: 'Optional workspace root folder name.',
+              },
+            },
+            required: ['key'],
+          },
+        },
+      },
     ];
 
     const dynamic = [...this.dynamicTools.values()].map((d) => d.definition);
@@ -1501,6 +1651,63 @@ export class ToolRegistry implements vscode.Disposable {
             args.name as string,
             args.workspaceFolder as string | undefined
           );
+        }
+
+        case 'ag_webFetch': {
+          return await this.webTools.fetchUrl(args.url as string, {
+            maxChars: args.maxChars as number | undefined,
+            extractText: args.extractText as boolean | undefined,
+            timeoutMs: args.timeoutMs as number | undefined,
+            signal: options?.signal,
+          });
+        }
+
+        case 'ag_saveMemory': {
+          if (!this.memoryManager) {
+            return 'Error: ProjectMemoryManager is not configured on ToolRegistry.';
+          }
+          const saved = await this.memoryManager.saveMemory({
+            key: args.key as string,
+            title: args.title as string,
+            category: args.category as ProjectMemoryCategory | undefined,
+            content: args.content as string,
+            tags: Array.isArray(args.tags) ? args.tags.map(String) : undefined,
+            workspaceFolder: args.workspaceFolder as string | undefined,
+          });
+          return JSON.stringify({ status: 'saved', entry: saved }, null, 2);
+        }
+
+        case 'ag_readMemory': {
+          if (!this.memoryManager) {
+            return 'Error: ProjectMemoryManager is not configured on ToolRegistry.';
+          }
+          const entry = this.memoryManager.readMemory(args.key as string);
+          if (!entry) {
+            return `Error: Memory "${String(args.key || '')}" not found.`;
+          }
+          return JSON.stringify(entry, null, 2);
+        }
+
+        case 'ag_listMemory': {
+          if (!this.memoryManager) {
+            return 'Error: ProjectMemoryManager is not configured on ToolRegistry.';
+          }
+          const entries = this.memoryManager.listMemories(
+            args.category as string | undefined,
+            args.query as string | undefined
+          );
+          return JSON.stringify({ count: entries.length, entries }, null, 2);
+        }
+
+        case 'ag_deleteMemory': {
+          if (!this.memoryManager) {
+            return 'Error: ProjectMemoryManager is not configured on ToolRegistry.';
+          }
+          const removed = await this.memoryManager.deleteMemory(
+            args.key as string,
+            args.workspaceFolder as string | undefined
+          );
+          return JSON.stringify({ deleted: removed, key: args.key }, null, 2);
         }
 
         default:

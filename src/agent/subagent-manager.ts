@@ -29,6 +29,7 @@ export interface SubagentExecutionResult {
   personaId: string;
   personaName: string;
   status: 'success' | 'failed';
+  aborted?: boolean;
   summary: string;
   toolCallsCount: number;
   durationMs: number;
@@ -47,6 +48,7 @@ export class SubagentManager implements vscode.Disposable {
   private outputChannel: vscode.OutputChannel;
   private disposables: vscode.Disposable[] = [];
   private checkpointManager?: CheckpointManager;
+  private activeControllers = new Set<AbortController>();
 
   constructor(
     private readonly providerManager: ProviderManager,
@@ -62,19 +64,45 @@ export class SubagentManager implements vscode.Disposable {
     this.checkpointManager = manager;
   }
 
+  public abortAll(): void {
+    for (const ctrl of this.activeControllers) {
+      try {
+        ctrl.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    }
+    this.activeControllers.clear();
+  }
+
   /**
-   * Run a single isolated subagent task.
+   * Run a single isolated subagent task with strict parent AbortSignal / CancellationToken propagation.
    */
   public async runSubagent(
     config: SubagentTaskConfig,
     parentStream?: vscode.ChatResponseStream | ((text: string) => void),
     options?: AgentRunOptions,
-    currentDepth = 0
+    currentDepth = 0,
+    token?: vscode.CancellationToken
   ): Promise<SubagentExecutionResult> {
     const startTime = Date.now();
     const taskId = config.taskId || `sub_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const persona = PersonaRegistry.get(config.personaId) || PersonaRegistry.getDefault();
     const maxDepth = options?.maxDepth ?? vscode.workspace.getConfiguration('ag-universal-ai').get<number>('agent.maxSubagentDepth', 2);
+
+    if (options?.signal?.aborted || token?.isCancellationRequested) {
+      return {
+        taskId,
+        personaId: persona.id,
+        personaName: persona.name,
+        status: 'failed',
+        aborted: true,
+        summary: 'Subagent cancelled before start.',
+        toolCallsCount: 0,
+        durationMs: 0,
+        error: 'Cancelled by parent abort signal',
+      };
+    }
 
     this.log(`Invoking subagent [${persona.name}] (Task: ${taskId}) at depth ${currentDepth}/${maxDepth}`);
 
@@ -115,11 +143,26 @@ Task Mission: ${config.taskDescription}`;
 
     subagentPrompt += `\n\nExecute the assigned task thoroughly using available tools. Be concise, verify edits, and output a structured executive summary when finished.`;
 
-    // Inherit approval policy and increment recursion depth
+    const subController = new AbortController();
+    this.activeControllers.add(subController);
+    const cleanupFns: Array<() => void> = [];
+
+    if (options?.signal) {
+      const onParentAbort = () => subController.abort();
+      options.signal.addEventListener('abort', onParentAbort);
+      cleanupFns.push(() => options.signal!.removeEventListener('abort', onParentAbort));
+    }
+    if (token && typeof token.onCancellationRequested === 'function') {
+      const cancelSub = token.onCancellationRequested(() => subController.abort());
+      cleanupFns.push(() => cancelSub.dispose());
+    }
+
+    // Inherit approval policy, cancellation signal, and increment recursion depth
     const subagentOptions: AgentRunOptions = {
       ...options,
       maxDepth,
       currentDepth: currentDepth + 1,
+      signal: subController.signal,
     };
 
     try {
@@ -128,15 +171,29 @@ Task Mission: ${config.taskDescription}`;
         config.taskDescription,
         subagentPrompt,
         (chunk: string) => {
-          // Stream output with subagent prefix marker if needed
           emit(chunk);
         },
-        undefined,
+        token,
         persona.id,
         subagentOptions
       );
 
       const durationMs = Date.now() - startTime;
+      if (result.aborted || subController.signal.aborted) {
+        emit(`\n\n> **[Subagent: ${persona.name}]** *Cancelled in ${durationMs}ms.*\n\n`);
+        return {
+          taskId,
+          personaId: persona.id,
+          personaName: persona.name,
+          status: 'failed',
+          aborted: true,
+          summary: result.response || 'Subagent interrupted by user.',
+          toolCallsCount: result.toolCalls.length,
+          durationMs,
+          error: 'Cancelled by user',
+        };
+      }
+
       emit(`\n\n> **[Subagent: ${persona.name}]** *Completed in ${durationMs}ms (${result.toolCalls.length} tools executed).*\n\n`);
 
       return {
@@ -151,36 +208,44 @@ Task Mission: ${config.taskDescription}`;
     } catch (err: unknown) {
       const durationMs = Date.now() - startTime;
       const errorMsg = err instanceof Error ? err.message : String(err);
-      this.log(`Subagent [${persona.name}] failed: ${errorMsg}`);
-      emit(`\n\n> **[Subagent: ${persona.name}]** *Failed: ${errorMsg}*\n\n`);
+      const wasAborted = subController.signal.aborted;
+      this.log(`Subagent [${persona.name}] ${wasAborted ? 'aborted' : 'failed'}: ${errorMsg}`);
+      emit(`\n\n> **[Subagent: ${persona.name}]** *${wasAborted ? 'Cancelled' : 'Failed'}: ${errorMsg}*\n\n`);
 
       return {
         taskId,
         personaId: persona.id,
         personaName: persona.name,
         status: 'failed',
+        ...(wasAborted ? { aborted: true } : {}),
         summary: `Subagent execution error: ${errorMsg}`,
         toolCallsCount: 0,
         durationMs,
         error: errorMsg,
       };
+    } finally {
+      this.activeControllers.delete(subController);
+      for (const cleanup of cleanupFns) {
+        cleanup();
+      }
     }
   }
 
   /**
-   * Run multiple subagents concurrently in parallel.
+   * Run multiple subagents concurrently in parallel with shared cancellation propagation.
    */
   public async runParallelSubagents(
     configs: SubagentTaskConfig[],
     parentStream?: vscode.ChatResponseStream | ((text: string) => void),
     options?: AgentRunOptions,
-    currentDepth = 0
+    currentDepth = 0,
+    token?: vscode.CancellationToken
   ): Promise<SubagentParallelReport> {
     const startTime = Date.now();
     this.log(`Launching ${configs.length} concurrent subagent tasks in parallel...`);
 
     const promises = configs.map((cfg) =>
-      this.runSubagent(cfg, parentStream, options, currentDepth)
+      this.runSubagent(cfg, parentStream, options, currentDepth, token)
     );
 
     const outcomes = await Promise.allSettled(promises);
@@ -223,6 +288,7 @@ Task Mission: ${config.taskDescription}`;
   }
 
   public dispose(): void {
+    this.abortAll();
     this.disposables.forEach((d) => d.dispose());
   }
 }

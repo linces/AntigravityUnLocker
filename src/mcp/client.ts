@@ -12,7 +12,7 @@ import * as path from 'path';
 import type { ToolRegistry } from '../tools/tool-registry';
 import type { ToolRiskLevel } from '../agent/approval';
 
-const MCP_CLIENT_VERSION = '1.0.0';
+const MCP_CLIENT_VERSION = '1.1.0';
 
 export interface MCPServerConfig {
   command?: string;

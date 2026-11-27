@@ -36,6 +36,9 @@ import { MCPClientManager } from './mcp/client';
 import { AGDiffProvider } from './ui/diff-provider';
 import { CheckpointManager } from './agent/checkpoint-manager';
 import { CustomToolForge } from './tools/custom-tool-forge';
+import { ProjectMemoryManager } from './agent/project-memory';
+import { AGInlineEditController } from './editor/inline-edit';
+import { AGQuickFixProvider } from './editor/quick-fix-provider';
 
 let outputChannel: vscode.OutputChannel;
 
@@ -43,7 +46,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // ─── 1. Output Channel ──────────────────────────────────────────────────
   outputChannel = vscode.window.createOutputChannel('AG Universal AI');
   context.subscriptions.push(outputChannel);
-  log('Activating AG Universal AI extension (v1.0.0)...');
+  log('Activating AG Universal AI extension (v1.1.0)...');
 
   // ─── 2. Provider Manager ────────────────────────────────────────────────
   const providerManager = new ProviderManager(context, outputChannel);
@@ -121,12 +124,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const planExecutor = new PlanExecutor(toolRegistry, checkpointManager);
   const subagentManager = new SubagentManager(providerManager, toolRegistry, outputChannel, checkpointManager);
   toolRegistry.setSubagentManager(subagentManager);
-  context.subscriptions.push(agentEngine, subagentManager);
-  log('Agent engine, planner, subagent manager & checkpoint engine activated (Time-Travel CoW)');
+
+  const projectMemoryManager = new ProjectMemoryManager(outputChannel, checkpointManager);
+  try {
+    await projectMemoryManager.initialize();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    log(`Project Memory initialization warning: ${msg}`);
+  }
+  toolRegistry.setProjectMemoryManager(projectMemoryManager);
+
+  const inlineEditController = new AGInlineEditController(providerManager, outputChannel, checkpointManager);
+  const quickFixProvider = new AGQuickFixProvider();
+  quickFixProvider.register(context);
+
+  context.subscriptions.push(
+    agentEngine,
+    subagentManager,
+    projectMemoryManager,
+    inlineEditController,
+    quickFixProvider
+  );
+  log('Agent engine, planner, subagent manager, checkpoint engine, project memory & inline edit activated');
 
   // ─── 8. Chat Participant (@ag) ──────────────────────────────────────────
   const chatParticipant = new AGChatParticipant(lmProvider, providerManager, outputChannel, domainRulesManager);
   chatParticipant.setToolRegistry(toolRegistry);
+  chatParticipant.setProjectMemoryManager(projectMemoryManager);
   context.subscriptions.push(chatParticipant);
   chatParticipant.register();
 
@@ -147,7 +171,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     domainRulesManager,
     checkpointManager,
     customToolForge,
-    planExecutor
+    planExecutor,
+    projectMemoryManager
   );
   context.subscriptions.push(
     sidebarWebviewProvider,
@@ -420,6 +445,85 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await vscode.window.showQuickPick(items, {
         placeHolder: 'Loaded Custom Workspace Tools (.ag/tools/*.tool.json)',
       });
+    }),
+
+    // Inline Edit (Ctrl+I), Quick Fix & Project Memory Commands
+    vscode.commands.registerCommand('ag-universal-ai.inlineEdit', async () => {
+      await inlineEditController.triggerInlineEdit();
+    }),
+
+    vscode.commands.registerCommand(
+      'ag-universal-ai.quickFixDiagnostic',
+      async (uri?: vscode.Uri, range?: vscode.Range, diagnostics?: vscode.Diagnostic[]) => {
+        let editor = vscode.window.activeTextEditor;
+        if (uri && (!editor || editor.document.uri.toString() !== uri.toString())) {
+          const doc = await vscode.workspace.openTextDocument(uri);
+          editor = await vscode.window.showTextDocument(doc, { preview: false });
+        }
+        if (!editor) {
+          return;
+        }
+        const targetRange =
+          range && !range.isEmpty
+            ? range
+            : editor.document.lineAt(range?.start.line ?? editor.selection.active.line).range;
+        const diagSummary = (diagnostics || [])
+          .map((d) => `- Line ${(d.range?.start.line ?? 0) + 1}: ${d.message}`)
+          .join('\n');
+        const instruction = diagSummary
+          ? `Fix the following diagnostic error(s)/warning(s):\n${diagSummary}`
+          : 'Fix diagnostics and syntax/type issues in this range.';
+        await inlineEditController.runInlineEdit(editor, targetRange, instruction);
+      }
+    ),
+
+    vscode.commands.registerCommand(
+      'ag-universal-ai.explainDiagnostic',
+      async (uri?: vscode.Uri, diagnostics?: vscode.Diagnostic[]) => {
+        const relPath = uri ? vscode.workspace.asRelativePath(uri) : 'active file';
+        const diagList = (diagnostics || [])
+          .map((d) => `- [${d.severity === vscode.DiagnosticSeverity.Error ? 'Error' : 'Warning'}] Line ${(d.range?.start.line ?? 0) + 1}: ${d.message}`)
+          .join('\n');
+        try {
+          await vscode.commands.executeCommand('ag-universal-ai.sidebarView.focus');
+        } catch {
+          // Focus best-effort
+        }
+        await sidebarWebviewProvider.askFromCommand(
+          `Explain why these diagnostic(s) occurred in @file:${relPath} and how to fix them cleanly:\n\n${diagList}`
+        );
+      }
+    ),
+
+    vscode.commands.registerCommand('ag-universal-ai.listMemories', async () => {
+      const memories = projectMemoryManager.listMemories();
+      if (memories.length === 0) {
+        vscode.window.showInformationMessage('AG AI: No project memories saved in .ag/memory/.');
+        return;
+      }
+      const pick = await vscode.window.showQuickPick(
+        memories.map((m) => ({
+          label: `[${m.category}] ${m.title}`,
+          description: m.key,
+          detail: m.content,
+        })),
+        { placeHolder: 'Persistent Project Memories (.ag/memory/)' }
+      );
+      if (pick) {
+        vscode.window.showInformationMessage(`${pick.label}: ${pick.detail}`);
+      }
+    }),
+
+    vscode.commands.registerCommand('ag-universal-ai.clearMemories', async () => {
+      const confirm = await vscode.window.showWarningMessage(
+        'Clear all persisted project memories in .ag/memory/?',
+        { modal: true },
+        'Clear All'
+      );
+      if (confirm === 'Clear All') {
+        await projectMemoryManager.clearAll();
+        vscode.window.showInformationMessage('AG AI: Project memories cleared.');
+      }
     })
   );
 

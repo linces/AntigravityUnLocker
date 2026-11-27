@@ -33,6 +33,9 @@ export const BUILTIN_TOOL_RISK_MAP: Record<string, ToolRiskLevel> = {
   ag_listCustomTools: 'read',
   ag_delegateTask: 'read',
   ag_delegateParallelTasks: 'read',
+  ag_webFetch: 'read',
+  ag_listMemory: 'read',
+  ag_readMemory: 'read',
 
   // Workspace write / edit / creation tools
   ag_writeFile: 'write',
@@ -42,11 +45,13 @@ export const BUILTIN_TOOL_RISK_MAP: Record<string, ToolRiskLevel> = {
   ag_moveFile: 'write',
   ag_copyFile: 'write',
   ag_createCustomTool: 'write',
+  ag_saveMemory: 'write',
 
   // Destructive or rollback tools
   ag_deleteFile: 'destructive',
   ag_rollbackToCheckpoint: 'destructive',
   ag_deleteCustomTool: 'destructive',
+  ag_deleteMemory: 'destructive',
 
   // Shell execution & process control tools
   ag_runCommand: 'exec',

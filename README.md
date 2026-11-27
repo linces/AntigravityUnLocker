@@ -4,13 +4,13 @@
   <img src="https://img.shields.io/badge/Status-Ativo-16a34a?style=for-the-badge&logo=github" alt="Status" />
   <img src="https://img.shields.io/badge/Plataforma-VS%20Code%20%7C%20Antigravity%20IDE-0284c7?style=for-the-badge&logo=visualstudiocode" alt="Plataforma" />
   <img src="https://img.shields.io/badge/Provedores-14%20%2B%20Custom-2563eb?style=for-the-badge&logo=openai" alt="Provedores" />
-  <img src="https://img.shields.io/badge/Ferramentas-38%20Nativas-0f766e?style=for-the-badge" alt="Ferramentas" />
-  <img src="https://img.shields.io/badge/Testes-137%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
-  <img src="https://img.shields.io/badge/Versao-1.0.0-1d4ed8?style=for-the-badge" alt="Versão" />
+  <img src="https://img.shields.io/badge/Ferramentas-43%20Nativas-0f766e?style=for-the-badge" alt="Ferramentas" />
+  <img src="https://img.shields.io/badge/Testes-144%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
+  <img src="https://img.shields.io/badge/Versao-1.1.0-1d4ed8?style=for-the-badge" alt="Versão" />
   <img src="https://img.shields.io/badge/Licenca-MIT-334155?style=for-the-badge&logo=opensourceinitiative" alt="Licença" />
 </p>
 
-Assistente de codificação, gateway de IA multi-provedor e motor agêntico autônomo para **VS Code** e **Antigravity IDE** — operando integralmente em arquitetura **Single Core** no Extension Host, com **14 provedores nativos (+ endpoint customizado)**, **38 ferramentas nativas**, **Custom Tool Forge** (`.ag/tools/`), **Checkpoints CoW persistidos em disco**, **Auto-Healing de modelos** e **MCP bidirecional (`stdio` e `SSE`)**.
+Assistente de codificação, gateway de IA multi-provedor e motor agêntico autônomo para **VS Code** e **Antigravity IDE** — operando integralmente em arquitetura **Single Core** no Extension Host, com **14 provedores nativos (+ endpoint customizado)**, **43 ferramentas nativas**, **Custom Tool Forge** (`.ag/tools/`), **Memória Persistente por Projeto** (`.ag/memory/`), **`@mentions` contextuais**, **Inline Edit (`Ctrl+I`) & Quick Fix**, **Checkpoints CoW persistidos em disco**, **Auto-Healing de modelos** e **MCP bidirecional (`stdio` e `SSE`)**.
 
 > [!IMPORTANT]
 > **Arquitetura Single Core & Zero Telemetria Externa**: todo o roteamento de modelos, controle de segredos (`SecretStorage`), histórico de sessões, checkpoints e servidores MCP rodam localmente dentro da extensão — sem daemons intermediários ou envio de métricas para terceiros.
@@ -22,7 +22,7 @@ Assistente de codificação, gateway de IA multi-provedor e motor agêntico aut�
 1. [Arquitetura Single Core](#arquitetura-single-core)
 2. [Provedores Suportados (14 Nativos + Customizado)](#provedores-suportados-14-nativos--customizado)
 3. [Modos de Execução e Governança de Risco](#modos-de-execução-e-governança-de-risco)
-4. [Catálogo de Ferramentas (38 Nativas + Custom Tool Forge)](#catálogo-de-ferramentas-38-nativas--custom-tool-forge)
+4. [Catálogo de Ferramentas (43 Nativas + Custom Tool Forge)](#catálogo-de-ferramentas-43-nativas--custom-tool-forge)
 5. [Principais Recursos](#principais-recursos)
 6. [Início Rápido](#início-rápido)
 7. [Comandos e Configurações](#comandos-e-configurações)
@@ -110,7 +110,7 @@ A Barra Lateral possui seletor segmentado com **3 modos distintos**, controlados
 
 ---
 
-## Catálogo de Ferramentas (38 Nativas + Custom Tool Forge)
+## Catálogo de Ferramentas (43 Nativas + Custom Tool Forge)
 
 Todas as ferramentas impõem confinamento estrito às raízes do workspace (`src/tools/workspace-path.ts`), com suporte transparente a **multi-root** via `@nome-da-pasta/caminho`, prefixo da pasta ou parâmetro `workspaceFolder`, além de bloqueio de acesso a `.git`.
 
@@ -121,8 +121,10 @@ Todas as ferramentas impõem confinamento estrito às raízes do workspace (`src
 | **Busca, Workspace & Regras** | 7 | `ag_searchWorkspace` (regex real em até 5.000 arquivos + linhas de contexto), `ag_findFiles`, `ag_listWorkspaces`, `ag_getSelection`, `ag_getDiagnostics`, `ag_workspaceDigest`, `ag_getWorkspaceRules` |
 | **LSP Nativo (VS Code)** | 4 | `ag_findSymbols`, `ag_getDefinition` (sanitiza caminhos externos), `ag_findReferences`, `ag_getHover` |
 | **Git Somente Leitura** | 3 | `ag_gitStatus`, `ag_gitDiff` (com proteção contra option injection em `baseRef`), `ag_gitLog` |
-| **Sub-agentes & Swarm** | 2 | `ag_delegateTask`, `ag_delegateParallelTasks` |
+| **Sub-agentes & Swarm** | 2 | `ag_delegateTask`, `ag_delegateParallelTasks` (com propagação estrita de cancelamento/`AbortSignal`) |
 | **Checkpoints CoW** | 3 | `ag_createCheckpoint`, `ag_rollbackToCheckpoint`, `ag_listCheckpoints` |
+| **Memória Persistente (`.ag/memory/`)** | 4 | `ag_saveMemory`, `ag_readMemory`, `ag_listMemory`, `ag_deleteMemory` |
+| **Web & Proteção SSRF** | 1 | `ag_webFetch` (consulta HTTP/HTTPS com bloqueio anti-SSRF de IPs privados, loopback e metadata cloud) |
 | **Custom Tool Forge** | 4 | `ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool` |
 
 ### Custom Tool Forge (`.ag/tools/*.tool.json`)
@@ -186,7 +188,9 @@ O próprio agente (ou o desenvolvedor) pode criar novas ferramentas reutilizáve
 | **Automação Web** | `@modelcontextprotocol/server-playwright` | `stdio` | Navegação headless, capturas e verificação E2E |
 | **Requisições HTTP** | `@modelcontextprotocol/server-fetch` | `stdio` | Consumo de documentações web e APIs REST |
 
-### Chat Multi-Provedor, Telemetria Inline, TreeView & Conformidade Anti-Vibe (6 Camadas)
+### Chat Multi-Provedor, `@mentions`, Inline Edit (`Ctrl+I`), Telemetria Inline & Anti-Vibe
+- **Autocomplete Contextual (`@mentions`) & Memória Persistente**: digite `@file:`, `@folder:`, `@symbol:`, `@git` ou `@problems` na Barra Lateral para inserir referências resolvidas em tempo real; decisões e convenções salvas em `.ag/memory/` (`/memory`, `ag_saveMemory`) são injetadas automaticamente nas sessões.
+- **Inline Edit (`Ctrl+I`) & Quick Fix**: alteração cirúrgica de código no editor ativo com pré-visualização diff + snapshot CoW (`AGInlineEditController`), e ações *Corrigir com AG AI* / *Explicar erro com AG AI* (`AGQuickFixProvider`) diretamente nos erros LSP.
 - Sessões persistentes em `workspaceState`, arquitetura modular da Sidebar (`sidebar-webview.ts`, `sidebar-styles.ts`, `sidebar-template.ts`, `sidebar-script.ts`), renderização de Markdown throttled via `requestAnimationFrame`, rodapé inline por resposta (modelo, tokens, latência, custo estimado e cópia rápida em Markdown), blocos colapsáveis `<details class="think-box">`, anexos múltiplos e imagens (`Ctrl+V`).
 - **TreeView & API Nativa `vscode.lm`**: painel na Activity Bar com saúde dos provedores, servidores MCP conectados e Custom Tools forjadas, além de registro condicional em `vscode.lm.registerLanguageModelChatProvider` e pipeline CI/CD no GitHub Actions (`.github/workflows/ci.yml`).
 - **Esteira Sentinela Anti-Vibe (6 Camadas)**: ESLint (`npm run lint`), pre-commit hook oficial (`install_anti_vibe_hook.py` + Barreira 11), scanner estático (`npm run lint:vibe`), testes de contrato de Webview/CSP (`npm test`), gate de governança em `.agents/AGENTS.md` e `prepackage`/`vscode:prepublish` com build minificado (`npm run build:prod`).
@@ -206,7 +210,7 @@ npm run build && npm run package
 Para instalar a extensão `.vsix` gerada no VS Code (Windows PowerShell, evitando colisão com `code.py` no `PATH`):
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-1.0.0.vsix --force
+& "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension ag-universal-ai-1.1.0.vsix --force
 ```
 
 Depois execute `Ctrl+Shift+P` -> **`Developer: Reload Window`**.
@@ -267,4 +271,4 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [./LICENSE](./LICENSE) p
 
 ---
 
-**Versão:** 1.0.0 | **Última Revisão:** 2026-11-27 18:56:00
+**Versão:** 1.1.0 | **Última Revisão:** 2026-11-27 19:07:00

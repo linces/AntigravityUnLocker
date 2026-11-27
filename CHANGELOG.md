@@ -5,6 +5,18 @@ Todas as alterações relevantes da extensão **AG Universal AI** são documenta
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-11-27
+
+### Adicionado
+- **`@mentions` com Autocomplete Contextual** (`src/chat/mention-resolver.ts`, `src/ui/sidebar-*`): popup flutuante na Barra Lateral com navegação por teclado para `@file:`, `@folder:`, `@symbol:`, `@git`, `@problems` e personas, resolvendo automaticamente trechos e diagnósticos para `Chat`, `Plan` e `Agent`.
+- **Inline Edit (`Ctrl+I` / Quick Diff) & Quick Fix LSP** (`src/editor/inline-edit.ts`, `src/editor/quick-fix-provider.ts`, `package.json`, `src/extension.ts`): edição direcionada com preview lado a lado e snapshot CoW via `AGDiffProvider`, além de ações de lâmpada *"Corrigir com AG AI"* e *"Explicar erro com AG AI"* sobre diagnósticos LSP.
+- **Ferramenta Nativa `ag_webFetch` & Guarda Anti-SSRF Universal** (`src/tools/web-tools.ts`, `src/tools/custom-tool-forge.ts`): leitura segura de URLs HTTP/HTTPS com extração de texto HTML, revalidação de redirecionamentos (máx. 3) e bloqueio estrito de localhost, loopback, redes privadas, CGNAT e metadata cloud (`169.254.169.254`), estendido também ao runtime `http` do `CustomToolForge` (`ag-universal-ai.security.allowPrivateNetworkCustomTools`).
+- **Memória Persistente por Projeto (`.ag/memory/`)** (`src/agent/project-memory.ts`, `src/tools/tool-registry.ts`): persistência em `.ag/memory/memories.json` e `MEMORY.md` com ferramentas nativas `ag_saveMemory`, `ag_readMemory`, `ag_listMemory` e `ag_deleteMemory`, comando `/memory` e injeção automática no contexto das sessões.
+- **Propagação de Cancelamento em Sub-agentes** (`src/agent/subagent-manager.ts`, `src/ui/sidebar-webview.ts`): propagação estrita de `AbortSignal`/`CancellationToken` para todos os sub-agentes em paralelo e acionamento de `abortAll()` pelo botão **`Stop`**.
+
+### Validado
+- `144 passing` testes unitários (`npm test`, incluindo [test/frontier-v110.test.ts](test/frontier-v110.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+
 ## [1.0.0] - 2026-11-27
 
 ### Adicionado

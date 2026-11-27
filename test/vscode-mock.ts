@@ -7,6 +7,12 @@ export const ConfigurationTarget = {
   WorkspaceFolder: 3,
 };
 
+export const ProgressLocation = {
+  SourceControl: 1,
+  Window: 10,
+  Notification: 15,
+};
+
 const mockConfigStore: Record<string, any> = {};
 export function resetMockConfig(): void {
   for (const key of Object.keys(mockConfigStore)) {
@@ -136,8 +142,21 @@ export const DiagnosticSeverity = {
   Hint: 3,
 };
 
+export const CodeActionKind = {
+  QuickFix: 'quickfix',
+  Refactor: 'refactor',
+};
+
+export const CodeAction = class {
+  public diagnostics?: any[];
+  public isPreferred?: boolean;
+  public command?: any;
+  constructor(public title: string, public kind?: string) {}
+};
+
 export const languages = {
   getDiagnostics: () => [],
+  registerCodeActionsProvider: () => ({ dispose: () => {} }),
 };
 
 export const commands = {

@@ -456,6 +456,14 @@ export function getSidebarScript(): string {
     if(t.nodeType === 3) t = t.parentElement;
     if(!t || typeof t.closest !== 'function') return;
 
+    var mentionItemEl = t.classList && t.classList.contains('mention-item') ? t : t.closest('.mention-item');
+    if(mentionItemEl){
+      e.preventDefault();
+      var midx = parseInt(mentionItemEl.getAttribute('data-midx') || '0', 10);
+      applyMentionSelection(midx);
+      return;
+    }
+
     var copyMdBtn = t.classList && t.classList.contains('btn-copy-md') ? t : t.closest('.btn-copy-md');
     if(copyMdBtn){
       e.preventDefault();
@@ -702,6 +710,100 @@ export function getSidebarScript(): string {
     if (val) window.__agPost('switchSession', { id: val });
   });
 
+  // ─── @Mentions Autocomplete State & Helpers ──────────
+  var mentionItems = [];
+  var mentionIndex = 0;
+  var mentionOpen = false;
+  var mentionStartPos = -1;
+  var mentionDebounce = null;
+
+  function closeMentionPopup() {
+    mentionOpen = false;
+    mentionItems = [];
+    mentionIndex = 0;
+    var pop = document.getElementById('mentionPopup');
+    if (pop) {
+      pop.style.display = 'none';
+      pop.innerHTML = '';
+    }
+  }
+
+  function renderMentionPopup() {
+    var pop = document.getElementById('mentionPopup');
+    if (!pop) return;
+    if (!mentionItems || mentionItems.length === 0) {
+      closeMentionPopup();
+      return;
+    }
+    mentionOpen = true;
+    pop.innerHTML = '';
+    for (var i = 0; i < mentionItems.length; i++) {
+      var item = mentionItems[i];
+      var row = document.createElement('div');
+      row.className = 'mention-item' + (i === mentionIndex ? ' active' : '');
+      row.setAttribute('data-midx', String(i));
+      row.innerHTML =
+        '<div class="mention-left">' +
+        '<span class="mention-kind">' + esc(item.kind || 'ref') + '</span>' +
+        '<span class="mention-label">' + esc(item.label || item.insertText) + '</span>' +
+        '</div>' +
+        '<span class="mention-detail">' + esc(item.detail || '') + '</span>';
+      pop.appendChild(row);
+    }
+    pop.style.display = 'flex';
+  }
+
+  function applyMentionSelection(idx) {
+    var inputEl = getInp();
+    var item = mentionItems[idx];
+    if (!inputEl || !item) {
+      closeMentionPopup();
+      return;
+    }
+    var val = inputEl.value;
+    var cursor = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : val.length;
+    var start = mentionStartPos >= 0 ? mentionStartPos : cursor;
+    var before = val.substring(0, start);
+    var after = val.substring(cursor);
+    var nextVal = before + item.insertText + after;
+    inputEl.value = nextVal;
+    var nextCursor = before.length + item.insertText.length;
+    inputEl.focus();
+    inputEl.selectionStart = inputEl.selectionEnd = nextCursor;
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 140) + 'px';
+
+    if (item.insertText.charAt(item.insertText.length - 1) === ':') {
+      mentionStartPos = start;
+      window.__agPost('mentionQuery', { query: item.insertText });
+    } else {
+      closeMentionPopup();
+    }
+  }
+
+  function detectMentionToken(inputEl) {
+    if (!inputEl) return null;
+    var pos = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : inputEl.value.length;
+    var val = inputEl.value;
+    var nlChar = String.fromCharCode(10);
+    var tabChar = String.fromCharCode(9);
+    var i = pos - 1;
+    while (i >= 0) {
+      var ch = val.charAt(i);
+      if (ch === ' ' || ch === nlChar || ch === tabChar) {
+        return null;
+      }
+      if (ch === '@') {
+        if (i === 0 || val.charAt(i - 1) === ' ' || val.charAt(i - 1) === nlChar || val.charAt(i - 1) === tabChar) {
+          return { start: i, query: val.substring(i, pos) };
+        }
+        return null;
+      }
+      i--;
+    }
+    return null;
+  }
+
   // ─── Prompt History & Direct Textarea Capture ────────
   var promptHistory = [];
   var promptHistoryIndex = -1;
@@ -710,6 +812,35 @@ export function getSidebarScript(): string {
   var inpEl = getInp();
   if (inpEl) {
     inpEl.addEventListener('keydown', function(e) {
+      if (mentionOpen && mentionItems.length > 0) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          e.stopPropagation();
+          mentionIndex = (mentionIndex + 1) % mentionItems.length;
+          renderMentionPopup();
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          e.stopPropagation();
+          mentionIndex = (mentionIndex - 1 + mentionItems.length) % mentionItems.length;
+          renderMentionPopup();
+          return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+          e.preventDefault();
+          e.stopPropagation();
+          applyMentionSelection(mentionIndex);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          closeMentionPopup();
+          return;
+        }
+      }
+
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         e.stopPropagation();
@@ -747,6 +878,21 @@ export function getSidebarScript(): string {
     inpEl.addEventListener('input', function(){
       this.style.height = 'auto';
       this.style.height = Math.min(this.scrollHeight, 140) + 'px';
+
+      var detected = detectMentionToken(this);
+      if (mentionDebounce) {
+        clearTimeout(mentionDebounce);
+        mentionDebounce = null;
+      }
+      if (detected) {
+        mentionStartPos = detected.start;
+        var q = detected.query;
+        mentionDebounce = setTimeout(function() {
+          window.__agPost('mentionQuery', { query: q });
+        }, 90);
+      } else if (mentionOpen) {
+        closeMentionPopup();
+      }
     });
   }
 
@@ -786,6 +932,7 @@ export function getSidebarScript(): string {
       console.warn('[AG Webview] Stream in progress, ignoring duplicate send');
       return;
     }
+    closeMentionPopup();
     setRunningState(true);
 
     inputEl.value = '';
@@ -849,7 +996,12 @@ export function getSidebarScript(): string {
       var m = ev.data;
       if(!m || !m.type) return;
 
-      if(m.type === 'fileAttached'){
+      if(m.type === 'mentionSuggestions'){
+        mentionItems = Array.isArray(m.items) ? m.items : [];
+        mentionIndex = 0;
+        renderMentionPopup();
+      }
+      else if(m.type === 'fileAttached'){
         attachedFiles.push({ name: m.name, path: m.path, content: m.content });
         renderAttachments();
       }

@@ -11,20 +11,20 @@
 A auditoria inicial do Conselho foi realizada na versão `0.6.6` (quando havia 22 testes unitários e falhas pendentes de lint e contenção). Desde então, todas as vulnerabilidades e lacunas apontadas nos ciclos iniciais foram integralmente sanadas até o marco atual **`v0.17.0`**:
 
 - **Motor Multi-Provedor**: **14 provedores nativos** (2 locais + 12 nuvem) e suporte a endpoint customizado, com descoberta ao vivo (`ModelDiscoveryService`), streaming de `tool_calls` (`chatStream` / `chatStreamWithResilience`) e auto-healing (`ModelLifecycleManager`).
-- **Agent Engine v2 & Superpoderes de Workspace**: **38 ferramentas nativas** com confinamento multi-root (`workspace-path.ts`), **Custom Tool Forge** (`.ag/tools/*.tool.json`), **Checkpoints CoW persistidos em disco**, streaming no loop agêntico com **`Stop/Abort` real**, **Context Budgeter / Auto-Compactação**, parser JSON/XML balanceado, execução paralela de leituras (`read`), `PlanExecutor` integrado, **MCP bidirecional** e modos **`Ask | Plan | Agent`**.
-- **Qualidade & Governança**: **125 testes unitários aprovados (`npm test`)**, ESLint v9 plano com **0 erros**, compilação TypeScript estrita com **0 erros** e **Esteira Anti-Vibe Coding de 6 Camadas** com **0 violações**.
+- **Agent Engine v2 & Superpoderes de Workspace**: **43 ferramentas nativas** com confinamento multi-root (`workspace-path.ts`), `ag_webFetch` com guarda anti-SSRF, **Custom Tool Forge** (`.ag/tools/*.tool.json`), **Memória Persistente por Projeto** (`.ag/memory/`), **`@mentions` contextuais**, **Inline Edit (`Ctrl+I`) & Quick Fix**, **Checkpoints CoW persistidos em disco**, streaming no loop agêntico com **`Stop/Abort` real** e propagação em sub-agentes, **Context Budgeter / Auto-Compactação**, parser JSON/XML balanceado, execução paralela de leituras (`read`), `PlanExecutor` integrado, **MCP bidirecional** e modos **`Ask | Plan | Agent`**.
+- **Qualidade & Governança**: **144 testes unitários aprovados (`npm test`)**, ESLint v9 plano com **0 erros**, compilação TypeScript estrita com **0 erros** e **Esteira Anti-Vibe Coding de 6 Camadas** com **0 violações**.
 
 ### Scorecard Dimensional Consolidado
 
-| Dimensão Auditada | Nota Inicial (`v0.6.6`) | Status Atual (`v1.0.0`) | Situação Consolidada |
+| Dimensão Auditada | Nota Inicial (`v0.6.6`) | Status Atual (`v1.1.0`) | Situação Consolidada |
 | :--- | :---: | :--- | :--- |
-| **1. Arquitetura & Design de Sistemas** | 8.8 | **CONCLUIDO (v1.0.0)** | Single Core limpo, `workspace-path.ts` unificado, `ToolRiskLevel` universal, `MCPServer` sincronizado e Sidebar modularizada (`sidebar-styles`/`template`/`script`/`webview`). |
-| **2. Segurança, Zero Trust & Contenção** | 8.4 | **CONCLUIDO (v1.0.0)** | Confinamento em `FileTools`, `EditTools`, `WorkspaceTools`, `TerminalTools`, `CheckpointManager`, `CustomToolForge` e cleanup `taskkill /T /F` no `MCPServerProcess`. |
-| **3. Performance & Engenharia de Streams** | 8.7 | **CONCLUIDO (v1.0.0)** | Streaming híbrido, `<think>` isolado, `ContextBudgeter`, `chatStreamWithResilience`, flag `isStreaming` explícita (`AUD-04`) e throttle `requestAnimationFrame`. |
-| **4. Orquestração Agêntica & Protocolo MCP** | 8.6 | **CONCLUIDO (v1.0.0)** | Agent Engine v2, parser JSON/XML, 5 personas, sub-agentes paralelos, LSP, Git, checkpoint raiz único no `PlanExecutor` (`AUD-02`), MCP (`AUD-07`) e registro `vscode.lm` (`AUD-05`). |
-| **5. Frontend Webview & UX/DX** | 9.0 | **CONCLUIDO (v1.0.0)** | Singleton IPC, `Ask \| Plan \| Agent`, cards HITL, diff real de checkpoint (`AUD-01`), stream preservado (`AUD-02`), telemetria inline, cópia Markdown e TreeView enriquecida. |
-| **6. Qualidade, Testabilidade & DevOps** | 7.9 | **CONCLUIDO (v1.0.0)** | `eslint.config.mjs`, **`137` testes passando em ~2s**, Anti-Vibe 6 Camadas, `.vscodeignore` enxuto + `build:prod` (`AUD-06`) e `.github/workflows/ci.yml`. |
-| **7. Visão de Produto & Ecossistema** | 9.2 | **CONSOLIDADO** | Soberania local offline (Ollama/LM Studio) + modelos de fronteira em nuvem + extensibilidade nativa no workspace. |
+| **1. Arquitetura & Design de Sistemas** | 8.8 | **CONCLUIDO (v1.1.0)** | Single Core limpo, `workspace-path.ts` unificado, `ToolRiskLevel` universal, `MCPServer` sincronizado e Sidebar modularizada. |
+| **2. Segurança, Zero Trust & Contenção** | 8.4 | **CONCLUIDO (v1.1.0)** | Confinamento em Workspace/Terminal/Checkpoint/Forge + guarda anti-SSRF (`ag_webFetch` e `CustomToolForge` HTTP) e `taskkill /T /F`. |
+| **3. Performance & Engenharia de Streams** | 8.7 | **CONCLUIDO (v1.1.0)** | Streaming híbrido, `<think>` isolado, `ContextBudgeter`, `chatStreamWithResilience`, flag `isStreaming` explícita e throttle `requestAnimationFrame`. |
+| **4. Orquestração Agêntica & Protocolo MCP** | 8.6 | **CONCLUIDO (v1.1.0)** | Agent Engine v2, 43 ferramentas, Memória Persistente (`.ag/memory/`), propagação de cancelamento em `SubagentManager`, checkpoint único no `PlanExecutor`, MCP e `vscode.lm`. |
+| **5. Frontend Webview & UX/DX** | 9.0 | **CONCLUIDO (v1.1.0)** | `Ask \| Plan \| Agent`, `@mentions` autocomplete, Inline Edit (`Ctrl+I`), Quick Fix LSP, telemetria inline, cópia Markdown e TreeView enriquecida. |
+| **6. Qualidade, Testabilidade & DevOps** | 7.9 | **CONCLUIDO (v1.1.0)** | `eslint.config.mjs`, **`144` testes passando em ~2s**, Anti-Vibe 6 Camadas, `.vscodeignore` enxuto + `build:prod` e `.github/workflows/ci.yml`. |
+| **7. Visão de Produto & Ecossistema** | 9.2 | **CONSOLIDADO** | Soberania local offline + fronteira em nuvem + paridade com editores AI de primeira linha. |
 
 ---
 
@@ -90,7 +90,8 @@ flowchart LR
   - **`v0.16.0`**: `CustomToolForge` (`.ag/tools/*.tool.json` com runtimes `shell`/`http`/`node-script` e hot-reload), meta-tools (`ag_createCustomTool`, `ag_listCustomTools`, `ag_testCustomTool`, `ag_deleteCustomTool`), política universal `ToolRiskLevel` e `AgentMode`, `MCPServer` sincronizado com o `ToolRegistry` e seletor `Ask | Plan | Agent` com badges de risco na Barra Lateral (117 testes).
   - **`v0.17.0`**: **Agent Engine v2** — `OpenAIAdapter.chatStream` + `ProviderManager.chatStreamWithResilience`, botão **`Stop`** com cancelamento real sem quarentena falsa, `ContextBudgeter` (truncamento 70/30 + auto-compactação preservando pares `tool_calls`/`tool`), parser JSON/XML balanceado (`tool-call-parser.ts`), loteamento paralelo de ferramentas nível `read` e integração ativa do `PlanExecutor` (125 testes).
   - **`v0.17.1`**: **Hardening & Bugfixes Cirúrgicos (`AUD-01`..`04`, `07`..`10`)** — `showCheckpointDiff` real em `AGDiffProvider`, checkpoint raiz único no `PlanExecutor` + preservação do log streaming (`preserveStream`), guarda de `AbortError` e `chatWithResilience` em `AGInlineCompletionProvider`, estado `isStreaming` explícito na Sidebar, cleanup Windows + multi-root + `riskLevel` no `MCPClientManager`, filtro Ollama (`isChatGenerativeModel`/`looksLikeReasoningModel`), `@ag` com `role: 'system'` + `/tools` e alinhamento de `repository.url` (132 testes).
-  - **`v1.0.0`**: **Enterprise Polish, Modularização & Marketplace** — Sidebar modular (`sidebar-styles.ts`, `sidebar-template.ts`, `sidebar-script.ts`, `sidebar-webview.ts`), throttle `requestAnimationFrame`, telemetria inline persistida (`MessageTelemetry`) + botão `Copy`, `AGTreeDataProvider` enriquecida (saúde/MCP/Custom Tools/métricas), registro condicional `vscode.lm` (`AUD-05`), `build:prod` minificado + `.vscodeignore` enxuto (`680,52 KB`) (`AUD-06`) e `.github/workflows/ci.yml` (137 testes).
+  - **`v1.0.0`**: **Enterprise Polish, Modularização & Marketplace** — Sidebar modular (`sidebar-styles.ts`, `sidebar-template.ts`, `sidebar-script.ts`, `sidebar-webview.ts`), throttle `requestAnimationFrame`, telemetria inline persistida (`MessageTelemetry`) + botão `Copy`, `AGTreeDataProvider` enriquecida (saúde/MCP/Custom Tools/métricas), registro condicional `vscode.lm` (`AUD-05`), `build:prod` minificado + `.vscodeignore` enxuto (`681,36 KB`) (`AUD-06`) e `.github/workflows/ci.yml` (137 testes).
+  - **`v1.1.0`**: **Fase C Completa (Paridade Cursor / Windsurf / Antigravity)** — `@mentions` com autocomplete na Sidebar (`@file`, `@folder`, `@symbol`, `@git`, `@problems`), Inline Edit (`Ctrl+I` + `AGDiffProvider`) & `AGQuickFixProvider` (*Corrigir com AG AI* / *Explicar erro com AG AI*), `ag_webFetch` + guarda anti-SSRF universal (inclusive em `CustomToolForge` HTTP), Memória Persistente por Projeto (`.ag/memory/`, `ag_saveMemory`/`read`/`list`/`delete`, `/memory`) e propagação estrita de cancelamento em `SubagentManager` (144 testes).
 
 ### Fases Concluídas & Próxima Fronteira
 
@@ -110,12 +111,12 @@ flowchart LR
 - [x] **Registro `vscode.lm` (`AUD-05`)**: Registro condicional real de `AGLanguageModelChatProvider` via `vscode.lm.registerLanguageModelChatProvider`.
 - [x] **Empacotamento & CI/CD (`AUD-06`)**: `.vscodeignore` enxuto (9 arquivos, `680,52 KB`), `build:prod` minificado (`336,3 KB`) e `.github/workflows/ci.yml` (`137 passing` testes com `test/enterprise-v100.test.ts`).
 
-#### Fase C — `v1.1.0+`: Próxima Fronteira (Paridade Cursor / Windsurf / Antigravity)
-- [ ] **`@mentions` com Autocomplete na Sidebar**: `@file`, `@symbol`, `@git` (diff/log atual), `@problems` (diagnósticos LSP ativos) e `@folder`.
-- [ ] **Inline Edit (`Ctrl+I`) & Quick Fix**: Edição direcionada com diff inline direto no editor ativo e `CodeActionProvider` (*"Corrigir com AG AI"*) sobre diagnósticos LSP.
-- [ ] **`ag_webFetch` Nativo + Guarda SSRF**: Ferramenta nativa somente leitura para consulta segura de documentação/URLs com bloqueio de IPs privados e metadata cloud, estendendo a guarda SSRF ao runtime `http` do `CustomToolForge`.
-- [ ] **Memória Persistente & Cancelamento em Sub-agentes**: Persistência de decisões por projeto (`.ag/memory/`) e propagação completa de `AbortSignal`/`CancellationToken` em `SubagentManager`.
+#### Fase C — `v1.1.0`: Próxima Fronteira (Paridade Cursor / Windsurf / Antigravity) `[CONCLUIDO]`
+- [x] **`@mentions` com Autocomplete na Sidebar**: `@file`, `@symbol`, `@git` (diff/log atual), `@problems` (diagnósticos LSP ativos) e `@folder` (`./src/chat/mention-resolver.ts`).
+- [x] **Inline Edit (`Ctrl+I`) & Quick Fix**: Edição direcionada com diff inline direto no editor ativo (`./src/editor/inline-edit.ts`) e `CodeActionProvider` (*"Corrigir com AG AI"* / *"Explicar erro com AG AI"*, `./src/editor/quick-fix-provider.ts`).
+- [x] **`ag_webFetch` Nativo + Guarda SSRF**: Ferramenta nativa somente leitura (`./src/tools/web-tools.ts`) com bloqueio de IPs privados, loopback e metadata cloud (`169.254.169.254`), estendendo a guarda SSRF ao runtime `http` do `CustomToolForge`.
+- [x] **Memória Persistente & Cancelamento em Sub-agentes**: Persistência por projeto em `.ag/memory/` (`./src/agent/project-memory.ts`) + 4 ferramentas + `/memory`, e propagação completa de `AbortSignal`/`CancellationToken` em `SubagentManager` (`144 passing` testes com `test/frontier-v110.test.ts`).
 
 ---
 
-**Versão:** 1.0.0 | **Última Revisão:** 2026-11-27 18:56:00
+**Versão:** 1.1.0 | **Última Revisão:** 2026-11-27 19:07:00

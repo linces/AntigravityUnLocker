@@ -2,7 +2,7 @@
    "name": "ag-universal-ai",
    "displayName": "AG Universal AI",
    "description": "Universal multi-provider AI assistant for VS Code & Antigravity IDE — Code completion, chat, agent workflows, MCP, and tool calling powered by any OpenAI-compatible backend.",
-   "version": "1.0.0",
+   "version": "1.1.0",
    "publisher": "linces",
    "icon": "resources/icons/ag-icon.png",
    "license": "MIT",
@@ -83,6 +83,10 @@
                {
                   "name": "tools",
                   "description": "List active workspace and forged custom tools"
+               },
+               {
+                  "name": "memory",
+                  "description": "List persistent project memories in .ag/memory/"
                }
             ]
          }
@@ -172,9 +176,39 @@
             "command": "ag-universal-ai.listCustomTools",
             "title": "AG AI: List Custom Workspace Tools",
             "icon": "$(tools)"
+         },
+         {
+            "command": "ag-universal-ai.inlineEdit",
+            "title": "AG AI: Inline Edit (Quick Diff)",
+            "icon": "$(edit)"
+         },
+         {
+            "command": "ag-universal-ai.listMemories",
+            "title": "AG AI: List Project Memories",
+            "icon": "$(database)"
+         },
+         {
+            "command": "ag-universal-ai.clearMemories",
+            "title": "AG AI: Clear Project Memories",
+            "icon": "$(trash)"
+         }
+      ],
+      "keybindings": [
+         {
+            "command": "ag-universal-ai.inlineEdit",
+            "key": "ctrl+i",
+            "mac": "cmd+i",
+            "when": "editorTextFocus && !editorReadonly"
          }
       ],
       "menus": {
+         "editor/context": [
+            {
+               "command": "ag-universal-ai.inlineEdit",
+               "when": "editorTextFocus && !editorReadonly",
+               "group": "1_modification"
+            }
+         ],
          "view/title": [
             {
                "command": "ag-universal-ai.runAgent",
@@ -454,6 +488,11 @@
                "type": "boolean",
                "default": false,
                "description": "Enable minimal 1-token background probes in addition to free /models catalog checks."
+            },
+            "ag-universal-ai.security.allowPrivateNetworkCustomTools": {
+               "type": "boolean",
+               "default": false,
+               "description": "Allow custom HTTP tools in .ag/tools/ to reach localhost or private LAN addresses (disabled by default for SSRF protection)."
             }
          }
       },
