@@ -63,23 +63,26 @@ const ENV_KEY_MAP: Record<string, string> = {
  * to prevent 404 Model Not Found and 400 parameter errors from stale workspace settings.
  */
 const OBSOLETE_MODEL_MIGRATIONS: Record<string, string> = {
-  // NVIDIA NIM decommissioned or phantom models -> Verified working Mistral Large 2
-  'nvidia/llama-3.1-nemotron-51b-instruct': 'mistralai/mistral-large-2-instruct',
-  'nvidia/llama-3.1-nemotron-70b-instruct': 'mistralai/mistral-large-2-instruct',
-  'meta/llama-3.1-nemotron-70b-instruct': 'mistralai/mistral-large-2-instruct',
-  'nemotron-4-340b-instruct': 'mistralai/mistral-large-2-instruct',
-  'nvidia/nemotron-4-340b-instruct': 'mistralai/mistral-large-2-instruct',
-  'meta/llama-3.3-70b-instruct': 'mistralai/mistral-large-2-instruct',
-  'meta/llama-guard-4-12b': 'mistralai/mistral-large-2-instruct',
-  'nvidia/llama-3.1-nemoguard-8b-content-safety': 'mistralai/mistral-large-2-instruct',
-  'mistral-large-2-instruct': 'mistralai/mistral-large-2-instruct',
+  // NVIDIA NIM decommissioned or phantom models -> Verified live 2026 Nemotron 3.5 Lightning
+  'nvidia/llama-3.1-nemotron-51b-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/llama-3.1-nemotron-70b-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'meta/llama-3.1-nemotron-70b-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nemotron-4-340b-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-4-340b-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'meta/llama-3.3-70b-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'meta/llama-guard-4-12b': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/llama-3.1-nemoguard-8b-content-safety': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'mistral-large-2-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'mistralai/mistral-large-2-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'mistralai/codestral-22b-instruct-v0.1': 'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'deepseek-ai/deepseek-coder-6.7b-instruct': 'nvidia/nemotron-3.5-lightning-30b-a3b',
 
-  // Groq decommissioned / non-chat models -> Verified working OSS 120B / 20B
-  'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
+  // Groq decommissioned / non-chat models -> Verified working Qwen 3.8 27B
+  'llama-3.3-70b-versatile': 'qwen/qwen3.8-27b',
   'llama-3.1-8b-instant': 'openai/gpt-oss-20b',
-  'meta-llama/llama-prompt-guard-2-22m': 'openai/gpt-oss-120b',
-  'meta-llama/llama-prompt-guard-2-86m': 'openai/gpt-oss-120b',
-  'openai/gpt-oss-safeguard-20b': 'openai/gpt-oss-120b',
+  'meta-llama/llama-prompt-guard-2-22m': 'qwen/qwen3.8-27b',
+  'meta-llama/llama-prompt-guard-2-86m': 'qwen/qwen3.8-27b',
+  'openai/gpt-oss-safeguard-20b': 'qwen/qwen3.8-27b',
 };
 
 
@@ -1745,6 +1748,10 @@ export class ProviderManager implements vscode.Disposable {
 
     for (const fbId of fallbackIds) {
       if (fbId === currentProviderId) { continue; }
+      if (this.lifecycleManager.isProviderCircuitOpen(fbId)) {
+        this.log(`Skipping fallback provider "${fbId}" (circuit breaker open).`);
+        continue;
+      }
       const fb = this.providers.get(fbId);
       if (!fb) { continue; }
 

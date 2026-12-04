@@ -68,10 +68,12 @@ export function isChatGenerativeModel(modelId: string): boolean {
   const lower = modelId.toLowerCase();
   const nonChatPatterns = [
     'guard', 'safety', 'moderation', 'safeguard',
-    'embed', 'retriever', 'nv-embed',
+    'embed', 'retriever', 'nv-embed', 'arctic-embed', 'vlm-embed',
     'whisper', 'tts', 'audio', 'orpheus', 'voice', 'speech',
     'dall-e', 'flux', 'cogview', 'diffusion',
-    'reward', 'parse', 'detector', 'clip',
+    'reward', 'parse', 'detector', 'clip', 'nvclip',
+    'gliner', 'pii', 'translate', 'riva-', 'rerank',
+    'topic-control', 'content-safety', 'ising-', 'cosmos-',
     'calibration', 'synthetic', 'video-detector',
     '51b-instruct', '51b'
   ];

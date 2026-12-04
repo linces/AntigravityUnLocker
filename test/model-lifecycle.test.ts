@@ -61,10 +61,25 @@ describe('Model Lifecycle, Auto-Healing & Hardening (v0.14.0)', () => {
 
       assert.strictEqual(lm.classifyError(new Error('HTTP 410: Model was retired and is gone')).kind, 'deprecated');
       assert.strictEqual(lm.classifyError(new Error('HTTP 404: model_not_found')).kind, 'deprecated');
+      assert.strictEqual(lm.classifyError(new Error('HTTP 403: {"code":"model_permission_blocked_project"}')).kind, 'deprecated');
+      assert.strictEqual(lm.classifyError(new Error('HTTP 400: {"code":"1211","message":"模型不存在"}')).kind, 'deprecated');
+      assert.strictEqual(lm.classifyError(new Error('HTTP 400: {"code":"1113","message":"余额不足"}')).kind, 'credit-limit');
       assert.strictEqual(lm.classifyError(new Error('HTTP 429: Rate limit exceeded')).kind, 'rate-limit');
       assert.strictEqual(lm.classifyError(new Error('HTTP 503: Service overloaded')).kind, 'rate-limit');
       assert.strictEqual(lm.classifyError(new Error('fetch failed ECONNREFUSED')).kind, 'network');
       assert.strictEqual(lm.classifyError(new Error('Unexpected parsing glitch')).kind, 'unknown');
+    });
+
+    it('should open provider circuit after 3 consecutive failures and reset on success', () => {
+      const lm = new ModelLifecycleManager();
+      const t0 = 1_000_000;
+      assert.strictEqual(lm.isProviderCircuitOpen('groq', t0), false);
+      assert.strictEqual(lm.recordProviderFailure('groq', 'rate-limit', t0), false);
+      assert.strictEqual(lm.recordProviderFailure('groq', 'rate-limit', t0 + 1000), false);
+      assert.strictEqual(lm.recordProviderFailure('groq', 'rate-limit', t0 + 2000), true);
+      assert.strictEqual(lm.isProviderCircuitOpen('groq', t0 + 3000), true);
+      lm.recordProviderSuccess('groq');
+      assert.strictEqual(lm.isProviderCircuitOpen('groq', t0 + 4000), false);
     });
 
     it('should quarantine deprecated/rate-limited models with appropriate TTLs and NOT quarantine auth/network', () => {

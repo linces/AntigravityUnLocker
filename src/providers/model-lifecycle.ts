@@ -22,6 +22,8 @@ export const DEPRECATED_QUARANTINE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 export const RATE_LIMIT_BASE_COOLDOWN_MS = 2 * 60 * 1000;        // 2m -> 10m -> 30m
 export const CREDIT_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;          // 15 minutes
 export const PROBE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;            // 6 hours
+export const PROVIDER_CIRCUIT_THRESHOLD = 3;
+export const PROVIDER_CIRCUIT_COOLDOWN_MS = 5 * 60 * 1000;       // 5 minutes
 export const DEFENSIVE_MAX_TOKENS_ON_402 = 750;
 const CATALOG_REHAB_GRACE_MS = 10 * 60 * 1000;                   // 10 minutes
 const PERSISTENT_LIFECYCLE_KEY = 'ag.modelLifecycle.records';
@@ -97,6 +99,7 @@ export function extractModelFamily(modelId: string): string | undefined {
 
 export class ModelLifecycleManager {
   private records = new Map<string, ModelHealthRecord>();
+  private providerCircuits = new Map<string, { consecutiveFailures: number; openedUntil?: number }>();
   private logFn: (msg: string) => void;
   private persistentStore?: LifecyclePersistentStore;
 
@@ -120,6 +123,19 @@ export class ModelLifecycleManager {
     const message = error instanceof Error ? error.message : String(error ?? 'Unknown error');
     const lower = message.toLowerCase();
 
+    // 0. Project-blocked / provider-catalog missing codes that arrive under HTTP 403 or vendor codes
+    if (
+      lower.includes('model_permission_blocked') ||
+      lower.includes('blocked at the project level') ||
+      lower.includes('does not have access to model') ||
+      lower.includes('model access denied') ||
+      lower.includes('模型不存在') ||
+      lower.includes('"code":"1211"') ||
+      lower.includes('"code": "1211"')
+    ) {
+      return { kind: 'deprecated', message };
+    }
+
     // 1. Auth failures (401 / 403 auth)
     const has401 = /\b401\b/.test(lower);
     const has403 = /\b403\b/.test(lower);
@@ -135,13 +151,17 @@ export class ModelLifecycleManager {
       return { kind: 'auth', message };
     }
 
-    // 2. Credit / Payment limits (402)
+    // 2. Credit / Payment limits (402 or vendor insufficient balance)
     if (
       /\b402\b/.test(lower) ||
       lower.includes('payment required') ||
       lower.includes('insufficient credits') ||
       lower.includes('more credits') ||
-      lower.includes('can only afford')
+      lower.includes('can only afford') ||
+      lower.includes('余额不足') ||
+      lower.includes('无可用资源包') ||
+      lower.includes('"code":"1113"') ||
+      lower.includes('"code": "1113"')
     ) {
       let suggestedMaxTokens = DEFENSIVE_MAX_TOKENS_ON_402;
       const affordMatch = message.match(/(?:afford|limit|maximum)[^\d]{0,15}(\d{2,5})/i);
@@ -294,6 +314,7 @@ export class ModelLifecycleManager {
     };
 
     this.records.set(key, record);
+    this.recordProviderFailure(providerId, kind);
     this.persistToStore();
     this.log(`[${providerId}/${modelId}] Failure (${kind}, #${failureCount}) -> status=${status}`);
     return record;
@@ -327,8 +348,37 @@ export class ModelLifecycleManager {
     };
 
     this.records.set(key, record);
+    this.recordProviderSuccess(providerId);
     this.persistToStore();
     return record;
+  }
+
+  public recordProviderFailure(providerId: string, kind: ModelFailureKind, now = Date.now()): boolean {
+    if (kind === 'tools-unsupported') {
+      return false;
+    }
+    const prev = this.providerCircuits.get(providerId) || { consecutiveFailures: 0 };
+    const nextCount = prev.consecutiveFailures + 1;
+    const openedUntil =
+      kind === 'auth' || nextCount >= PROVIDER_CIRCUIT_THRESHOLD ? now + PROVIDER_CIRCUIT_COOLDOWN_MS : prev.openedUntil;
+    this.providerCircuits.set(providerId, { consecutiveFailures: nextCount, openedUntil });
+    return Boolean(openedUntil && openedUntil > now);
+  }
+
+  public recordProviderSuccess(providerId: string): void {
+    this.providerCircuits.set(providerId, { consecutiveFailures: 0, openedUntil: undefined });
+  }
+
+  public isProviderCircuitOpen(providerId: string, now = Date.now()): boolean {
+    const entry = this.providerCircuits.get(providerId);
+    if (!entry || !entry.openedUntil) {
+      return false;
+    }
+    if (entry.openedUntil <= now) {
+      this.providerCircuits.set(providerId, { consecutiveFailures: 0, openedUntil: undefined });
+      return false;
+    }
+    return true;
   }
 
   /**
@@ -590,7 +640,7 @@ export class ModelLifecycleManager {
       await provider.chat({
         model: modelId,
         messages: [{ role: 'user', content: 'hi' }],
-        max_tokens: 1,
+        max_tokens: 16,
         temperature: 0,
         stream: false,
         signal: controller.signal,

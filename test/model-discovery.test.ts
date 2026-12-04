@@ -351,9 +351,15 @@ describe('ModelDiscoveryService', () => {
     assert.strictEqual(isChatGenerativeModel('nvidia/llama-3.1-nemoguard-8b-content-safety'), false);
     assert.strictEqual(isChatGenerativeModel('nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1'), false);
     assert.strictEqual(isChatGenerativeModel('nvidia/llama-3.1-nemotron-51b-instruct'), false);
+    assert.strictEqual(isChatGenerativeModel('fastino/gliner2-pii'), false);
+    assert.strictEqual(isChatGenerativeModel('nvidia/riva-translate-4b-instruct-v2'), false);
+    assert.strictEqual(isChatGenerativeModel('nvidia/ising-calibration-1.5-31b'), false);
+    assert.strictEqual(isChatGenerativeModel('nvidia/nvclip'), false);
+    assert.strictEqual(isChatGenerativeModel('snowflake/arctic-embed-l'), false);
 
     // Legitimate chat models must pass
-    assert.strictEqual(isChatGenerativeModel('mistralai/mistral-large-2-instruct'), true);
+    assert.strictEqual(isChatGenerativeModel('nvidia/nemotron-3.5-lightning-30b-a3b'), true);
+    assert.strictEqual(isChatGenerativeModel('mistralai/mistral-large-4-1t-a52b'), true);
     assert.strictEqual(isChatGenerativeModel('openai/gpt-oss-120b'), true);
     assert.strictEqual(isChatGenerativeModel('qwen/qwen3.8-27b'), true);
     assert.strictEqual(isChatGenerativeModel('deepseek-ai/deepseek-coder-6.7b-instruct'), true);

@@ -619,6 +619,7 @@ export class OpenAIAdapter implements ILLMProvider {
             const pricingPromptPer1M = !Number.isNaN(promptPrice) ? Math.round(promptPrice * 1_000_000 * 1000) / 1000 : undefined;
             const pricingCompletionPer1M = !Number.isNaN(completionPrice) ? Math.round(completionPrice * 1_000_000 * 1000) / 1000 : undefined;
             const isFree =
+              m.id.toLowerCase() === 'openrouter/free' ||
               m.id.toLowerCase().endsWith(':free') ||
               (pricingPromptPer1M === 0 && pricingCompletionPer1M === 0);
 
