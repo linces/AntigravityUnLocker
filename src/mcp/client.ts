@@ -6,13 +6,28 @@
  */
 
 import * as vscode from 'vscode';
-import { spawn, execFile, ChildProcess } from 'child_process';
+import { spawn, execFile, execFileSync, ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ToolRegistry } from '../tools/tool-registry';
 import type { ToolRiskLevel } from '../agent/approval';
 
-const MCP_CLIENT_VERSION = '1.1.0';
+const MCP_CLIENT_VERSION = '1.2.0';
+const MAX_TELEMETRY_RECORDS = 200;
+
+export interface MCPToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
+export interface MCPDiscoveredTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations?: MCPToolAnnotations;
+}
 
 export interface MCPServerConfig {
   command?: string;
@@ -25,21 +40,94 @@ export interface MCPServerConfig {
   riskLevel?: ToolRiskLevel;
 }
 
+export interface MCPToolCatalogEntry {
+  name: string;
+  registeredName: string;
+  riskLevel: ToolRiskLevel;
+  description: string;
+}
+
 export interface MCPServerStatus {
   id: string;
   status: 'connected' | 'connecting' | 'disconnected' | 'error';
   toolCount: number;
   error?: string;
+  lastHealthCheckAt?: number;
+  quarantined?: boolean;
+  restartAttempts?: number;
+  tools?: MCPToolCatalogEntry[];
+}
+
+export interface McpCallTelemetryRecord {
+  timestamp: number;
+  serverId: string;
+  toolName: string;
+  registeredName: string;
+  riskLevel: ToolRiskLevel;
+  durationMs: number;
+  resultBytes: number;
+  ok: boolean;
+  error?: string;
+}
+
+export interface MCPIntentSuggestion {
+  serverId: string;
+  toolName: string;
+  registeredName: string;
+  riskLevel: ToolRiskLevel;
+  reason: string;
 }
 
 export interface IMCPServerInstance {
   id: string;
   status: MCPServerStatus['status'];
-  tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>;
+  tools: MCPDiscoveredTool[];
   lastError?: string;
+  onUnexpectedExit?: (reason: string) => void;
   start(): Promise<void>;
   callTool(name: string, args: Record<string, unknown>): Promise<string>;
   dispose(): void;
+}
+
+const READ_TOOL_VERBS = /^(?:read|get|list|fetch|search|query|find|check|inspect|status|health|summary|overview|briefing|reports|metrics|analytics|audit|lookup|view|describe)\b|(?:_list|_get|_read|_summary|_overview|_health|_status|_search|_fetch|_reports|_queries|_pages|_schedule|_published|_history|_capabilities|_briefing)$/i;
+const EXEC_TOOL_VERBS = /^(?:delete|remove|drop|kill|exec|run|deploy|billing|charge|publish|send|trigger|rollback|cancel|fail|command)|(?:_delete|_remove|_kill|_deploy|_publish|_send|_billing|_run|_exec|_cancel|_fail)$/i;
+const WRITE_TOOL_VERBS = /^(?:create|write|update|edit|save|post|patch|put|set|claim|complete|release|heartbeat|proposal|upsert|add|mirror)|(?:_create|_write|_update|_edit|_save|_claim|_complete|_release|_heartbeat|_upsert|_add|_mirror|_record)$/i;
+
+/**
+ * Classify risk per individual MCP tool using annotations first, then semantic verb matching.
+ */
+export function classifyMcpToolRisk(
+  toolName: string,
+  description?: string,
+  annotations?: MCPToolAnnotations,
+  fallback?: ToolRiskLevel
+): ToolRiskLevel {
+  if (annotations?.destructiveHint === true) {
+    return 'exec';
+  }
+  if (annotations?.readOnlyHint === true) {
+    return 'read';
+  }
+
+  const desc = (description || '').trim();
+  if (/^\[LEITURA\]/i.test(desc)) {
+    return 'read';
+  }
+
+  const nameLower = String(toolName || '').trim().toLowerCase();
+  if (EXEC_TOOL_VERBS.test(nameLower)) {
+    return 'exec';
+  }
+  if (WRITE_TOOL_VERBS.test(nameLower)) {
+    return 'write';
+  }
+  if (READ_TOOL_VERBS.test(nameLower)) {
+    return 'read';
+  }
+  if (fallback) {
+    return fallback;
+  }
+  return 'exec';
 }
 
 interface PendingRequest {
@@ -54,8 +142,10 @@ class MCPServerProcess implements IMCPServerInstance {
   private pendingRequests = new Map<number | string, PendingRequest>();
   private buffer = '';
   public status: MCPServerStatus['status'] = 'disconnected';
-  public tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> = [];
+  public tools: MCPDiscoveredTool[] = [];
   public lastError?: string;
+  public onUnexpectedExit?: (reason: string) => void;
+  private intentionalDispose = false;
 
   constructor(
     public readonly id: string,
@@ -73,6 +163,7 @@ class MCPServerProcess implements IMCPServerInstance {
       throw new Error(`MCP stdio server "${this.id}" requires "command" parameter`);
     }
 
+    this.intentionalDispose = false;
     this.status = 'connecting';
     this.log(`Starting MCP server "${this.id}": ${this.config.command} ${(this.config.args || []).join(' ')}`);
 
@@ -108,9 +199,13 @@ class MCPServerProcess implements IMCPServerInstance {
       });
 
       this.process.on('exit', (code, signal) => {
+        const wasConnected = this.status === 'connected';
         this.status = 'disconnected';
         this.log(`Process exited with code ${code}, signal ${signal}`);
         this.cleanupPending(new Error(`MCP server "${this.id}" exited (code ${code})`));
+        if (wasConnected && !this.intentionalDispose && this.onUnexpectedExit) {
+          this.onUnexpectedExit(`exited with code ${code} (${signal || 'none'})`);
+        }
       });
 
       // 1. Initialize Handshake
@@ -247,14 +342,22 @@ class MCPServerProcess implements IMCPServerInstance {
   }
 
   public dispose(): void {
+    this.intentionalDispose = true;
     this.cleanupPending(new Error('Server disposing'));
     if (this.process) {
       const child = this.process;
       if (process.platform === 'win32' && child.pid) {
         try {
-          execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => {});
+          execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+            timeout: 3000,
+            stdio: 'ignore',
+          });
         } catch {
-          // ignore taskkill failure
+          try {
+            execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => {});
+          } catch {
+            // ignore taskkill fallback failure
+          }
         }
       }
       if (!child.killed) {
@@ -291,8 +394,9 @@ class MCPSSEServerProcess implements IMCPServerInstance {
   private abortController: AbortController | undefined;
   private messageEndpoint: string | undefined;
   public status: MCPServerStatus['status'] = 'disconnected';
-  public tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> = [];
+  public tools: MCPDiscoveredTool[] = [];
   public lastError?: string;
+  public onUnexpectedExit?: (reason: string) => void;
 
   constructor(
     public readonly id: string,
@@ -570,10 +674,49 @@ class MCPSSEServerProcess implements IMCPServerInstance {
   }
 }
 
+interface ServerRuntimeMeta {
+  config: MCPServerConfig;
+  lastHealthCheckAt?: number;
+  quarantined: boolean;
+  restartAttempts: number;
+  catalog: MCPToolCatalogEntry[];
+}
+
+const INTENT_ROUTES: Array<{ reason: string; userRe: RegExp; toolRe: RegExp }> = [
+  {
+    reason: 'Consulta a repositorio, issue, PR ou arquivo no GitHub',
+    userRe: /\b(?:github|repo|reposit[oó]rio|issue|issues|pull\s*request|pr\b|commit|branch)\b/i,
+    toolRe: /(?:github|repo|issue|pull|commit|branch)/i,
+  },
+  {
+    reason: 'Operacao ou leitura no Mission Control / Atlas / fila de tarefas',
+    userRe: /\b(?:mission\s*control|atlas|capivara|tarefa|tasks?|metricas|metrics|orders|leads|catalogo|publicar|autopilot)\b/i,
+    toolRe: /(?:mission|atlas|task|metric|order|lead|media|social|briefing|capabilities|activity|proposal)/i,
+  },
+  {
+    reason: 'Pesquisa web ou leitura de URL externa',
+    userRe: /\b(?:pesquis|buscar?\s+na\s+web|web|google|internet|site|url|noticias)\b/i,
+    toolRe: /(?:search|web|fetch|crawl|browse|url)/i,
+  },
+  {
+    reason: 'Consulta em banco de dados ou SQL',
+    userRe: /\b(?:banco\s+de\s+dados|sql|sqlite|postgres|mysql|tabela|query|tabela)\b/i,
+    toolRe: /(?:sql|db|database|query|table|postgres|sqlite|mysql)/i,
+  },
+];
+
 export class MCPClientManager implements vscode.Disposable {
   private servers = new Map<string, IMCPServerInstance>();
+  private serverMeta = new Map<string, ServerRuntimeMeta>();
+  private callTelemetry: McpCallTelemetryRecord[] = [];
   private disposables: vscode.Disposable[] = [];
   private outputChannel: vscode.OutputChannel;
+
+  private readonly _onDidChangeStatus = new vscode.EventEmitter<MCPServerStatus[]>();
+  public readonly onDidChangeStatus = this._onDidChangeStatus.event;
+
+  private readonly _onDidCallMcpTool = new vscode.EventEmitter<McpCallTelemetryRecord>();
+  public readonly onDidCallMcpTool = this._onDidCallMcpTool.event;
 
   constructor(
     private readonly toolRegistry: ToolRegistry,
@@ -608,40 +751,261 @@ export class MCPClientManager implements vscode.Disposable {
       const server: IMCPServerInstance = isSSE
         ? new MCPSSEServerProcess(id, config, this.outputChannel)
         : new MCPServerProcess(id, config, this.outputChannel);
-      this.servers.set(id, server);
 
-      try {
-        await server.start();
+      await this.attachServerInstance(server, config);
+    }
+    this._onDidChangeStatus.fire(this.getServerStatuses());
+  }
 
-        // Register tools into ToolRegistry
-        for (const tool of server.tools) {
-          const registeredName = `mcp_${id}_${tool.name}`;
-          const description = `[MCP: ${id}] ${tool.description || tool.name}`;
-          const parameters = (tool.inputSchema as Record<string, unknown>) || { type: 'object', properties: {} };
+  /**
+   * Bind and start an MCP server instance, classify per-tool risks, register telemetry, and attach recovery.
+   */
+  public async attachServerInstance(
+    server: IMCPServerInstance,
+    config: MCPServerConfig = {}
+  ): Promise<void> {
+    const id = server.id;
+    const meta: ServerRuntimeMeta = {
+      config,
+      quarantined: false,
+      restartAttempts: 0,
+      catalog: [],
+    };
+    this.servers.set(id, server);
+    this.serverMeta.set(id, meta);
 
-          const disposable = this.toolRegistry.registerDynamicTool(
-            {
-              type: 'function',
-              function: {
-                name: registeredName,
-                description,
-                parameters,
-              },
-            },
-            async (args) => {
-              return await server.callTool(tool.name, args);
-            },
-            id,
-            config.riskLevel
-          );
+    server.onUnexpectedExit = (reason) => {
+      void this.handleServerFailure(id, reason);
+    };
 
-          this.disposables.push(disposable);
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.log(`Failed to initialize MCP server "${id}": ${msg}`);
+    try {
+      await server.start();
+      meta.lastHealthCheckAt = Date.now();
+      this.registerServerTools(id, server, meta);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      server.status = 'error';
+      server.lastError = msg;
+      this.toolRegistry.unregisterDynamicTools(id);
+      meta.catalog = [];
+      this.log(`Failed to initialize MCP server "${id}": ${msg}`);
+    }
+  }
+
+  private registerServerTools(
+    id: string,
+    server: IMCPServerInstance,
+    meta: ServerRuntimeMeta
+  ): void {
+    this.toolRegistry.unregisterDynamicTools(id);
+    const catalog: MCPToolCatalogEntry[] = [];
+
+    for (const tool of server.tools) {
+      const registeredName = `mcp_${id}_${tool.name}`;
+      const description = `[MCP: ${id}] ${tool.description || tool.name}`;
+      const parameters = (tool.inputSchema as Record<string, unknown>) || { type: 'object', properties: {} };
+      const riskLevel = classifyMcpToolRisk(
+        tool.name,
+        tool.description,
+        tool.annotations,
+        meta.config.riskLevel
+      );
+
+      catalog.push({
+        name: tool.name,
+        registeredName,
+        riskLevel,
+        description: tool.description || tool.name,
+      });
+
+      const disposable = this.toolRegistry.registerDynamicTool(
+        {
+          type: 'function',
+          function: {
+            name: registeredName,
+            description,
+            parameters,
+          },
+        },
+        async (args) => {
+          const startedAt = Date.now();
+          try {
+            const output = await server.callTool(tool.name, args);
+            meta.lastHealthCheckAt = Date.now();
+            this.recordTelemetry({
+              timestamp: Date.now(),
+              serverId: id,
+              toolName: tool.name,
+              registeredName,
+              riskLevel,
+              durationMs: Date.now() - startedAt,
+              resultBytes: Buffer.byteLength(output || '', 'utf-8'),
+              ok: true,
+            });
+            return output;
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.recordTelemetry({
+              timestamp: Date.now(),
+              serverId: id,
+              toolName: tool.name,
+              registeredName,
+              riskLevel,
+              durationMs: Date.now() - startedAt,
+              resultBytes: 0,
+              ok: false,
+              error: msg,
+            });
+            await this.handleServerFailure(id, msg);
+            throw err;
+          }
+        },
+        id,
+        riskLevel
+      );
+
+      this.disposables.push(disposable);
+    }
+
+    meta.catalog = catalog;
+  }
+
+  /**
+   * Unregister dead tools immediately, attempt 1 automatic restart, or quarantine on second failure.
+   */
+  public async handleServerFailure(id: string, reason: string): Promise<boolean> {
+    const server = this.servers.get(id);
+    const meta = this.serverMeta.get(id);
+    if (!server || !meta) {
+      return false;
+    }
+
+    // Remove dead tools immediately so they never pollute prompts
+    this.toolRegistry.unregisterDynamicTools(id);
+    meta.catalog = [];
+
+    if (meta.quarantined) {
+      return false;
+    }
+
+    if (meta.restartAttempts >= 1) {
+      meta.quarantined = true;
+      server.status = 'error';
+      server.lastError = `Quarantined after failed restart: ${reason}`;
+      this.log(`MCP server "${id}" quarantined: ${reason}`);
+      vscode.window?.showWarningMessage?.(
+        `AG AI MCP: Servidor "${id}" em quarentena apos falha (${reason}).`
+      );
+      this._onDidChangeStatus.fire(this.getServerStatuses());
+      return false;
+    }
+
+    meta.restartAttempts++;
+    this.log(`MCP server "${id}" failed (${reason}). Attempting automatic restart #1...`);
+    try {
+      await server.start();
+      meta.lastHealthCheckAt = Date.now();
+      this.registerServerTools(id, server, meta);
+      this._onDidChangeStatus.fire(this.getServerStatuses());
+      this.log(`MCP server "${id}" recovered automatically.`);
+      return true;
+    } catch (restartErr: unknown) {
+      const rMsg = restartErr instanceof Error ? restartErr.message : String(restartErr);
+      meta.quarantined = true;
+      server.status = 'error';
+      server.lastError = `Quarantined after restart error: ${rMsg}`;
+      this.toolRegistry.unregisterDynamicTools(id);
+      meta.catalog = [];
+      this.log(`MCP server "${id}" quarantined after failed restart: ${rMsg}`);
+      vscode.window?.showWarningMessage?.(
+        `AG AI MCP: Servidor "${id}" em quarentena apos erro de reinicio (${rMsg}).`
+      );
+      this._onDidChangeStatus.fire(this.getServerStatuses());
+      return false;
+    }
+  }
+
+  private recordTelemetry(rec: McpCallTelemetryRecord): void {
+    this.callTelemetry.push(rec);
+    if (this.callTelemetry.length > MAX_TELEMETRY_RECORDS) {
+      this.callTelemetry.splice(0, this.callTelemetry.length - MAX_TELEMETRY_RECORDS);
+    }
+    this._onDidCallMcpTool.fire(rec);
+  }
+
+  public getCallTelemetry(limit = 50): McpCallTelemetryRecord[] {
+    const safeLimit = Math.max(1, Math.min(MAX_TELEMETRY_RECORDS, limit));
+    return this.callTelemetry.slice(-safeLimit);
+  }
+
+  /**
+   * Build live catalog of connected MCP servers, tools, risk, and health (dead tools excluded).
+   */
+  public getLiveCatalogSummary(): string {
+    const statuses = this.getServerStatuses();
+    if (statuses.length === 0) {
+      return '';
+    }
+
+    const lines: string[] = ['## Live MCP Server & Tool Catalog'];
+    for (const s of statuses) {
+      const healthStr = s.lastHealthCheckAt
+        ? new Date(s.lastHealthCheckAt).toISOString()
+        : 'not-checked';
+      if (s.quarantined || s.status !== 'connected') {
+        lines.push(
+          `- **${s.id}** [status=${s.status}${s.quarantined ? ' QUARANTINED' : ''}] (dead tools removed from prompt${s.error ? `: ${s.error}` : ''})`
+        );
+        continue;
+      }
+      lines.push(`- **${s.id}** [connected | ${s.toolCount} tool(s) | lastHealth=${healthStr}]`);
+      for (const t of (s.tools || []).slice(0, 20)) {
+        lines.push(`  - \`${t.registeredName}\` (risk=${t.riskLevel}): ${t.description}`);
       }
     }
+    return lines.join('\n');
+  }
+
+  /**
+   * Route natural-language external data intents to healthy connected MCP tools automatically.
+   */
+  public suggestToolsForIntent(userMessage: string): MCPIntentSuggestion[] {
+    const msg = String(userMessage || '').trim();
+    if (!msg) {
+      return [];
+    }
+
+    const matchedRoutes = INTENT_ROUTES.filter((r) => r.userRe.test(msg));
+    if (matchedRoutes.length === 0) {
+      return [];
+    }
+
+    const suggestions: MCPIntentSuggestion[] = [];
+    const seen = new Set<string>();
+
+    for (const s of this.getServerStatuses()) {
+      if (s.status !== 'connected' || s.quarantined || !s.tools) {
+        continue;
+      }
+      for (const tool of s.tools) {
+        for (const route of matchedRoutes) {
+          if (route.toolRe.test(`${s.id}_${tool.name} ${tool.description}`)) {
+            if (!seen.has(tool.registeredName)) {
+              seen.add(tool.registeredName);
+              suggestions.push({
+                serverId: s.id,
+                toolName: tool.name,
+                registeredName: tool.registeredName,
+                riskLevel: tool.riskLevel,
+                reason: route.reason,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return suggestions.slice(0, 8);
   }
 
   /**
@@ -690,12 +1054,20 @@ export class MCPClientManager implements vscode.Disposable {
    * Get statuses of all active MCP servers.
    */
   public getServerStatuses(): MCPServerStatus[] {
-    return [...this.servers.values()].map((s) => ({
-      id: s.id,
-      status: s.status,
-      toolCount: s.tools.length,
-      error: s.lastError,
-    }));
+    return [...this.servers.values()].map((s) => {
+      const meta = this.serverMeta.get(s.id);
+      const healthyTools = s.status === 'connected' && !meta?.quarantined ? meta?.catalog || [] : [];
+      return {
+        id: s.id,
+        status: s.status,
+        toolCount: healthyTools.length,
+        error: s.lastError,
+        lastHealthCheckAt: meta?.lastHealthCheckAt,
+        quarantined: Boolean(meta?.quarantined),
+        restartAttempts: meta?.restartAttempts || 0,
+        tools: healthyTools,
+      };
+    });
   }
 
   private disposeServers(): void {
@@ -704,6 +1076,7 @@ export class MCPClientManager implements vscode.Disposable {
       server.dispose();
     }
     this.servers.clear();
+    this.serverMeta.clear();
   }
 
   private log(message: string): void {
@@ -713,6 +1086,8 @@ export class MCPClientManager implements vscode.Disposable {
 
   public dispose(): void {
     this.disposeServers();
+    this._onDidChangeStatus.dispose();
+    this._onDidCallMcpTool.dispose();
     for (const d of this.disposables) {
       d.dispose();
     }

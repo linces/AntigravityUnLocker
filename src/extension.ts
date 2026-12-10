@@ -18,6 +18,7 @@ import { AgentEngine } from './agent/engine';
 import { AgentPlanner } from './agent/planner';
 import { PlanExecutor } from './agent/executor';
 import { DomainRulesManager } from './domains/domain-rules-manager';
+import { RuleHarness } from './domains/rule-harness';
 import { SubagentManager } from './agent/subagent-manager';
 import { AGStatusBar } from './ui/status-bar';
 import { AGTreeDataProvider } from './ui/tree-view';
@@ -133,6 +134,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     log(`Project Memory initialization warning: ${msg}`);
   }
   toolRegistry.setProjectMemoryManager(projectMemoryManager);
+
+  const ruleHarness = new RuleHarness();
+  agentEngine.setProjectMemoryManager(projectMemoryManager);
+  agentEngine.setDomainRulesManager(domainRulesManager);
+  agentEngine.setRuleHarness(ruleHarness);
+  agentEngine.setMcpClientManager(mcpClient);
 
   const inlineEditController = new AGInlineEditController(providerManager, outputChannel, checkpointManager);
   const quickFixProvider = new AGQuickFixProvider();
@@ -384,7 +391,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         `- **Cursor:** ${summary.sources.cursor} rules`,
         `- **Windsurf / Codeium:** ${summary.sources.windsurf} rules`,
         `- **GitHub Copilot:** ${summary.sources.copilot} rules`,
-        `- **Claude Code:** ${summary.sources.claude} rules`,
+        `- **Anthropic / CLAUDE.md:** ${summary.sources.claude} rules`,
         `- **Transversal Domain:** ${summary.sources['transversal-domain']} rules`,
         ``,
         `---`,

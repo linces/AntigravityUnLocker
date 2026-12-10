@@ -8,13 +8,28 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import type { WorkspaceRule, RuleSource, DomainRuleSummary } from './types';
+import * as crypto from 'crypto';
+import type {
+  WorkspaceRule,
+  RuleSource,
+  DomainRuleSummary,
+  GovernanceManifest,
+  TransversalRepoStatus,
+} from './types';
 
 export class DomainRulesManager implements vscode.Disposable {
   private rules: WorkspaceRule[] = [];
   private disposables: vscode.Disposable[] = [];
   private outputChannel: vscode.OutputChannel;
   private isInitialized = false;
+  private manifest: GovernanceManifest = {
+    rulesHash: 'unloaded',
+    version: '0.0.0',
+    loadedAt: 0,
+    detectedDomains: [],
+    totalRules: 0,
+    transversalRepo: { configured: false, available: false, ruleCount: 0 },
+  };
 
   constructor(outputChannel: vscode.OutputChannel) {
     this.outputChannel = outputChannel;
@@ -33,13 +48,19 @@ export class DomainRulesManager implements vscode.Disposable {
   /**
    * Scan active workspace and transversal repository to discover all rules.
    */
-  public async discoverRules(): Promise<WorkspaceRule[]> {
+  public async discoverRules(explicitWorkspaceRoot?: string): Promise<WorkspaceRule[]> {
     const discovered: WorkspaceRule[] = [];
     const workspaceFolders = vscode.workspace.workspaceFolders;
+    let activeRootPath = explicitWorkspaceRoot;
 
-    if (workspaceFolders && workspaceFolders.length > 0) {
-      const rootFolder = workspaceFolders[0];
-      const rootUri = rootFolder.uri;
+    const rootUri = explicitWorkspaceRoot
+      ? vscode.Uri.file(explicitWorkspaceRoot)
+      : workspaceFolders && workspaceFolders.length > 0
+      ? workspaceFolders[0].uri
+      : undefined;
+
+    if (rootUri) {
+      activeRootPath = activeRootPath || rootUri.fsPath;
 
       // 1. Antigravity / AGY / Gemini Ecosystem (.agents, .gemini)
       await this.scanFile(rootUri, '.agents/AGENTS.md', 'agents', 100, discovered);
@@ -59,41 +80,92 @@ export class DomainRulesManager implements vscode.Disposable {
       // 4. GitHub Copilot Ecosystem (.github/copilot-instructions.md)
       await this.scanFile(rootUri, '.github/copilot-instructions.md', 'copilot', 70, discovered);
 
-      // 5. Claude Code / Anthropic Ecosystem (CLAUDE.md)
+      // 5. Anthropic / CLAUDE.md Ecosystem
       await this.scanFile(rootUri, 'CLAUDE.md', 'claude', 65, discovered);
       await this.scanDir(rootUri, '.claude/rules', ['.md'], 'claude', 60, discovered);
     }
 
-    // 6. Transversal Domain Repository (if configured in VS Code settings)
-    await this.scanTransversalDomain(discovered);
+    // 6. Transversal Domain Repository (if configured in VS Code settings or env)
+    const transversalStatus = await this.scanTransversalDomain(discovered);
 
     // Deduplicate by ID and sort by priority descending
     const seen = new Set<string>();
-    this.rules = discovered.filter((r) => {
-      if (seen.has(r.id)) { return false; }
-      seen.add(r.id);
-      return true;
-    }).sort((a, b) => b.priority - a.priority);
+    this.rules = discovered
+      .filter((r) => {
+        if (seen.has(r.id)) { return false; }
+        seen.add(r.id);
+        return true;
+      })
+      .sort((a, b) => b.priority - a.priority);
 
-    this.log(`Discovered ${this.rules.length} active project & domain rule(s).`);
+    const detectedDomains = this.detectDomainsFromContext(activeRootPath, this.rules);
+    const rulesHash = this.computeRulesHash(this.rules);
+    const version = this.extractGovernanceVersion(this.rules);
+
+    this.manifest = {
+      rulesHash,
+      version,
+      loadedAt: Date.now(),
+      workspaceRoot: activeRootPath,
+      detectedDomains,
+      totalRules: this.rules.length,
+      transversalRepo: transversalStatus,
+    };
+
+    this.log(
+      `Discovered ${this.rules.length} active rule(s) [hash=${rulesHash}, v=${version}, domains=${detectedDomains.join(',') || 'general'}].`
+    );
     return this.rules;
+  }
+
+  /**
+   * Reload governance rules cleanly when switching active project context without restart.
+   */
+  public async switchWorkspaceContext(rootPath?: string): Promise<WorkspaceRule[]> {
+    this.log(`Switching workspace rule context to: ${rootPath || 'active workspace'}`);
+    return await this.discoverRules(rootPath);
+  }
+
+  /**
+   * Return current governance manifest with rules SHA-256 hash, version, and transversal repo status.
+   */
+  public getGovernanceManifest(): GovernanceManifest {
+    return {
+      ...this.manifest,
+      detectedDomains: [...this.manifest.detectedDomains],
+      transversalRepo: { ...this.manifest.transversalRepo },
+    };
   }
 
   /**
    * Aggregate active rules into a consolidated Markdown prompt section.
    */
   public getAggregatedRulesPrompt(activeFilePath?: string): string {
+    const manifestHeader = [
+      '# ACTIVE WORKSPACE & DOMAIN RULES (Enforced Project Guidelines)',
+      `Governance Manifest: hash=\`${this.manifest.rulesHash}\` | version=\`${this.manifest.version}\` | domains=\`${this.manifest.detectedDomains.join(', ') || 'general'}\``,
+    ];
+
+    if (this.manifest.transversalRepo.configured && !this.manifest.transversalRepo.available) {
+      manifestHeader.push(
+        `WARNING: Transversal domain repository (${this.manifest.transversalRepo.path || 'configured'}) could NOT be opened (${this.manifest.transversalRepo.warning || 'not found'}). NEVER claim transversal policies were read.`
+      );
+    }
+
     if (this.rules.length === 0) {
+      if (this.manifest.transversalRepo.configured && !this.manifest.transversalRepo.available) {
+        return manifestHeader.join('\n');
+      }
       return '';
     }
 
     const applicableRules = this.getActiveRules(activeFilePath);
     if (applicableRules.length === 0) {
-      return '';
+      return manifestHeader.join('\n');
     }
 
     const sections: string[] = [
-      '# ACTIVE WORKSPACE & DOMAIN RULES (Enforced Project Guidelines)',
+      ...manifestHeader,
       'The following rules are strictly enforced for this workspace across all actions and code modifications:',
       '',
     ];
@@ -168,6 +240,10 @@ export class DomainRulesManager implements vscode.Disposable {
     return {
       totalRules: this.rules.length,
       sourcesFound,
+      rulesHash: this.manifest.rulesHash,
+      version: this.manifest.version,
+      detectedDomains: [...this.manifest.detectedDomains],
+      transversalRepo: { ...this.manifest.transversalRepo },
       rules: this.rules.map((r) => ({
         id: r.id,
         source: r.source,
@@ -224,6 +300,11 @@ export class DomainRulesManager implements vscode.Disposable {
 
     const lines: string[] = [
       `### Active Workspace Rules & Domains (${summary.totalRules} detected)\n`,
+      `**Governance Hash:** \`${this.manifest.rulesHash}\` | **Version:** \`${this.manifest.version}\` | **Domains:** \`${this.manifest.detectedDomains.join(', ') || 'general'}\``,
+      ...(this.manifest.transversalRepo.configured && !this.manifest.transversalRepo.available
+        ? [`\n> **WARNING:** Transversal domain repository unavailable (\`${this.manifest.transversalRepo.warning || 'not found'}\`).`]
+        : []),
+      '',
       '| Source | Rule Name | File Path | Scope |',
       '| :--- | :--- | :--- | :--- |',
     ];
@@ -351,40 +432,109 @@ export class DomainRulesManager implements vscode.Disposable {
     }
   }
 
-  private async scanTransversalDomain(out: WorkspaceRule[]): Promise<void> {
+  private async scanTransversalDomain(out: WorkspaceRule[]): Promise<TransversalRepoStatus> {
     const config = vscode.workspace.getConfiguration('ag-universal-ai');
-    const domainRepo = config.get<string>('domainRepositoryPath') || process.env.AG_DOMAIN_REPO_PATH;
+    const domainRepo = (config.get<string>('domainRepositoryPath') || process.env.AG_DOMAIN_REPO_PATH || '').trim();
 
-    if (!domainRepo || !fs.existsSync(domainRepo)) {
-      return;
+    if (!domainRepo) {
+      return { configured: false, available: false, ruleCount: 0 };
     }
 
+    if (!fs.existsSync(domainRepo)) {
+      const warning = `Path does not exist: ${domainRepo}`;
+      this.log(`Transversal domain repo unavailable: ${warning}`);
+      return { configured: true, path: domainRepo, available: false, warning, ruleCount: 0 };
+    }
+
+    let count = 0;
     try {
       this.log(`Scanning transversal domain repository: ${domainRepo}`);
-      const rulesDir = path.join(domainRepo, 'rules');
-      if (fs.existsSync(rulesDir)) {
-        const entries = fs.readdirSync(rulesDir);
-        for (const entry of entries) {
-          if (entry.endsWith('.md')) {
-            const full = path.join(rulesDir, entry);
-            const content = fs.readFileSync(full, 'utf-8');
-            out.push({
-              id: `domain:${entry}`,
-              source: 'transversal-domain',
-              name: `Domain Rule: ${entry.replace(/\.md$/, '')}`,
-              title: `Domain Rule: ${entry.replace(/\.md$/, '')}`,
-              filePath: `[DomainRepo]/rules/${entry}`,
-              path: `[DomainRepo]/rules/${entry}`,
-              content,
-              alwaysApply: false,
-              priority: 70,
-            });
-          }
+      for (const subdir of ['rules', 'policies']) {
+        const baseDir = path.join(domainRepo, subdir);
+        if (!fs.existsSync(baseDir)) { continue; }
+        const loaded = this.collectMarkdownRecursive(baseDir, subdir, 2);
+        for (const item of loaded) {
+          out.push(item);
+          count++;
         }
       }
+      return { configured: true, path: domainRepo, available: true, ruleCount: count };
     } catch (e) {
-      this.log(`Error scanning transversal domain: ${e}`);
+      const warning = e instanceof Error ? e.message : String(e);
+      this.log(`Error scanning transversal domain: ${warning}`);
+      return { configured: true, path: domainRepo, available: false, warning, ruleCount: count };
     }
+  }
+
+  private collectMarkdownRecursive(dirPath: string, relPrefix: string, maxDepth: number): WorkspaceRule[] {
+    if (maxDepth < 0 || !fs.existsSync(dirPath)) {
+      return [];
+    }
+    const collected: WorkspaceRule[] = [];
+    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      const full = path.join(dirPath, entry.name);
+      const rel = `${relPrefix}/${entry.name}`;
+      if (entry.isDirectory()) {
+        collected.push(...this.collectMarkdownRecursive(full, rel, maxDepth - 1));
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) {
+        const content = fs.readFileSync(full, 'utf-8');
+        if (!content.trim()) { continue; }
+        const parsed = this.parseRuleFile(content, `[DomainRepo]/${rel}`, 'transversal-domain', 75);
+        parsed.id = `domain:${rel}`;
+        parsed.name = `Domain Rule: ${entry.name.replace(/\.md$/, '')}`;
+        parsed.title = parsed.name;
+        parsed.alwaysApply = false;
+        collected.push(parsed);
+      }
+    }
+    return collected;
+  }
+
+  private computeRulesHash(rules: WorkspaceRule[]): string {
+    if (rules.length === 0) {
+      return 'empty-000000';
+    }
+    const hash = crypto.createHash('sha256');
+    const sorted = [...rules].sort((a, b) => a.id.localeCompare(b.id));
+    for (const r of sorted) {
+      hash.update(r.id);
+      hash.update('\0');
+      hash.update(r.content);
+      hash.update('\n');
+    }
+    return hash.digest('hex').slice(0, 12);
+  }
+
+  private extractGovernanceVersion(rules: WorkspaceRule[]): string {
+    for (const r of rules) {
+      if (r.version) {
+        return r.version;
+      }
+      const m = r.content.match(/\bversion:\s*([0-9]+\.[0-9]+\.[0-9]+)/i);
+      if (m) {
+        return m[1];
+      }
+    }
+    return '1.0.0';
+  }
+
+  private detectDomainsFromContext(workspaceRoot: string | undefined, rules: WorkspaceRule[]): string[] {
+    const domains = new Set<string>();
+    const combined = `${workspaceRoot || ''} ${rules.map((r) => `${r.filePath} ${r.content.slice(0, 1500)}`).join(' ')}`.toLowerCase();
+    const markers: Array<[string, RegExp]> = [
+      ['zaptvupt', /\bzaptvupt\b/],
+      ['delphi', /\bdelphi\b|\bobject pascal\b/],
+      ['websites', /\bwebsites?\b|\bseo\b|\blanding page\b/],
+      ['concursos', /\bconcursos?\b|\bibge\b|\bpm-sp\b/],
+      ['dev', /\bdev\b|\btypescript\b|\bpython\b|\blaravel\b/],
+      ['security', /\bsecurity\b|\bciberseguranca\b|\bsentinela\b/],
+    ];
+    for (const [domain, re] of markers) {
+      if (re.test(combined)) {
+        domains.add(domain);
+      }
+    }
+    return [...domains];
   }
 
   /**
@@ -399,6 +549,7 @@ export class DomainRulesManager implements vscode.Disposable {
     let content = raw;
     let description: string | undefined;
     let globs: string[] | undefined;
+    let version: string | undefined;
     let alwaysApply = true;
 
     // Check for YAML Frontmatter (e.g. Cursor .mdc format)
@@ -407,6 +558,11 @@ export class DomainRulesManager implements vscode.Disposable {
       if (endMatch > 0) {
         const frontmatter = raw.substring(3, endMatch).trim();
         content = raw.substring(endMatch + 4).trim();
+
+        const verMatch = frontmatter.match(/version:\s*([0-9]+\.[0-9]+\.[0-9]+)/i);
+        if (verMatch) {
+          version = verMatch[1].trim();
+        }
 
         // Extract description
         const descMatch = frontmatter.match(/description:\s*([^\n]+)/i);
@@ -452,6 +608,7 @@ export class DomainRulesManager implements vscode.Disposable {
       globs,
       alwaysApply,
       priority,
+      ...(version ? { version } : {}),
     };
   }
 
@@ -530,6 +687,16 @@ export class DomainRulesManager implements vscode.Disposable {
         watcher.onDidDelete(triggerReload);
 
         this.disposables.push(watcher);
+      }
+
+      const onFoldersChanged = (vscode.workspace as any)?.onDidChangeWorkspaceFolders;
+      if (typeof onFoldersChanged === 'function') {
+        this.disposables.push(
+          onFoldersChanged(() => {
+            this.log('Workspace folders changed. Switching rule context...');
+            this.discoverRules();
+          })
+        );
       }
     } catch (e) {
       this.log(`Failed to register rule watchers: ${e}`);

@@ -25,6 +25,10 @@ import type { CheckpointManager } from './checkpoint-manager';
 import { evaluateToolPolicy, getBuiltInToolRiskLevel } from '../tools/tool-risk';
 import { parseToolCallsFromText } from './tool-call-parser';
 import { compactConversationMessages, truncateToolOutput } from './context-budgeter';
+import type { ProjectMemoryManager } from './project-memory';
+import type { DomainRulesManager } from '../domains/domain-rules-manager';
+import type { RuleHarness, RuleAuditReport } from '../domains/rule-harness';
+import type { MCPClientManager } from '../mcp/client';
 
 const DEFAULT_MAX_ITERATIONS = 15;
 const PARALLEL_READ_CONCURRENCY = 6;
@@ -36,6 +40,7 @@ export interface AgentResult {
   checkpointId?: string;
   aborted?: boolean;
   compactions?: number;
+  auditReport?: RuleAuditReport;
 }
 
 interface ParsedToolCallEntry {
@@ -52,6 +57,10 @@ export class AgentEngine implements vscode.Disposable {
   private disposables: vscode.Disposable[] = [];
   private outputChannel: vscode.OutputChannel;
   private checkpointManager?: CheckpointManager;
+  private projectMemoryManager?: ProjectMemoryManager;
+  private domainRulesManager?: DomainRulesManager;
+  private ruleHarness?: RuleHarness;
+  private mcpClientManager?: MCPClientManager;
 
   constructor(
     private readonly providerManager: ProviderManager,
@@ -69,6 +78,22 @@ export class AgentEngine implements vscode.Disposable {
 
   public getCheckpointManager(): CheckpointManager | undefined {
     return this.checkpointManager;
+  }
+
+  public setProjectMemoryManager(manager: ProjectMemoryManager): void {
+    this.projectMemoryManager = manager;
+  }
+
+  public setDomainRulesManager(manager: DomainRulesManager): void {
+    this.domainRulesManager = manager;
+  }
+
+  public setRuleHarness(harness: RuleHarness): void {
+    this.ruleHarness = harness;
+  }
+
+  public setMcpClientManager(manager: MCPClientManager): void {
+    this.mcpClientManager = manager;
   }
 
   /**
@@ -96,9 +121,37 @@ export class AgentEngine implements vscode.Disposable {
       }
     };
 
-    const effectiveSystemPrompt = personaId
+    let effectiveSystemPrompt = personaId
       ? PersonaRegistry.buildSystemPrompt(personaId, systemPrompt)
       : systemPrompt;
+
+    if (this.domainRulesManager && !effectiveSystemPrompt.includes('Governance Manifest:')) {
+      const rulesSection = this.domainRulesManager.getAggregatedRulesPrompt();
+      if (rulesSection) {
+        effectiveSystemPrompt = `${effectiveSystemPrompt}\n\n${rulesSection}`;
+      }
+    }
+
+    if (this.projectMemoryManager && !effectiveSystemPrompt.includes('Persistent Project Memory')) {
+      const memPrompt = this.projectMemoryManager.getAggregatedMemoryPrompt();
+      if (memPrompt) {
+        effectiveSystemPrompt = `${effectiveSystemPrompt}\n\n${memPrompt}`;
+      }
+    }
+
+    if (this.mcpClientManager) {
+      const mcpCatalog = this.mcpClientManager.getLiveCatalogSummary();
+      if (mcpCatalog) {
+        effectiveSystemPrompt = `${effectiveSystemPrompt}\n\n${mcpCatalog}\n\nMCP Chaining Rule: Invoke healthy MCP tools automatically whenever external data is needed and chain tool results directly across steps without asking the user to copy or name MCP.`;
+      }
+      const intentHints = this.mcpClientManager.suggestToolsForIntent(userMessage);
+      if (intentHints.length > 0) {
+        const hintLines = intentHints.map(
+          (h) => `- Prefer \`${h.registeredName}\` (risk=${h.riskLevel}) — ${h.reason}`
+        );
+        effectiveSystemPrompt = `${effectiveSystemPrompt}\n\n## Automatic MCP Intent Routing\n${hintLines.join('\n')}`;
+      }
+    }
 
     const messages: ChatMessage[] = [
       { role: 'system', content: effectiveSystemPrompt },
@@ -533,6 +586,7 @@ export class AgentEngine implements vscode.Disposable {
               continue;
             }
 
+            let explicitApproval = false;
             if (item.requiresApproval) {
               const { diff, summary } = await this.buildDiffPreview(item.toolName, item.toolArgs);
               const approvalReq: ToolApprovalRequest = {
@@ -583,6 +637,42 @@ export class AgentEngine implements vscode.Disposable {
                 });
                 toolCallLog.push({ name: item.toolName, args: item.toolArgs, result: skipMsg });
                 emit(`> *Tool \`${item.toolName}\` declined by user.*\n\n`);
+                continue;
+              }
+
+              explicitApproval = true;
+              if (this.projectMemoryManager) {
+                try {
+                  await this.projectMemoryManager.recordMilestone({
+                    stage: `approved:${item.toolName}`,
+                    approval: { toolName: item.toolName, action: approvalReq.summary },
+                  });
+                } catch {
+                  // non-fatal milestone persistence
+                }
+              }
+            }
+
+            if (this.ruleHarness) {
+              const ruleCheck = this.ruleHarness.evaluateAction({
+                toolName: item.toolName,
+                args: item.toolArgs,
+                riskLevel: item.riskLevel,
+                detectedDomains: this.domainRulesManager?.getGovernanceManifest().detectedDomains,
+                hasApproval: explicitApproval,
+              });
+              if (!ruleCheck.allowed) {
+                const detailLines = ruleCheck.violations.map(
+                  (v) => `- [${v.ruleId}] ${v.message} | Trecho: "${v.snippet}" | Correcao: ${v.suggestedFix}`
+                );
+                const harnessMsg = `[Rule Harness Blocked] Acao "${item.toolName}" bloqueada antes da execucao:\n${detailLines.join('\n')}`;
+                messages.push({
+                  role: 'tool',
+                  content: harnessMsg,
+                  tool_call_id: item.toolCall.id,
+                });
+                toolCallLog.push({ name: item.toolName, args: item.toolArgs, result: harnessMsg });
+                emit(`> *${harnessMsg}*\n\n`);
                 continue;
               }
             }
@@ -645,6 +735,25 @@ export class AgentEngine implements vscode.Disposable {
         }
       }
 
+      const rulesHash = this.domainRulesManager?.getGovernanceManifest().rulesHash;
+      const auditReport = this.ruleHarness?.buildSessionAuditReport(rulesHash);
+
+      if (mode === 'agent' && !aborted && this.projectMemoryManager) {
+        try {
+          const allText = `${userMessage}\n${finalResponse}`;
+          const matchedIds = allText.match(/\b(?:tsk|cmd|mir|ckpt)_[a-z0-9_-]{4,}\b/gi) || [];
+          await this.projectMemoryManager.recordMilestone({
+            goal: userMessage.trim().replace(/\s+/g, ' ').slice(0, 140),
+            stage: completedWithFinalAnswer ? 'completed_run' : `iteration_${iterations}`,
+            decision: finalResponse ? finalResponse.split(/\r?\n/)[0].slice(0, 140) : undefined,
+            source: 'agent',
+            ids: checkpointId ? [checkpointId, ...matchedIds] : matchedIds,
+          });
+        } catch {
+          // non-fatal milestone save
+        }
+      }
+
       this.log(`Agent completed: ${iterations} iterations, ${toolCallLog.length} tool calls (aborted=${aborted}, compactions=${compactions})`);
 
       return {
@@ -654,6 +763,7 @@ export class AgentEngine implements vscode.Disposable {
         checkpointId,
         ...(aborted ? { aborted: true } : {}),
         ...(compactions > 0 ? { compactions } : {}),
+        ...(auditReport ? { auditReport } : {}),
       };
     } finally {
       for (const cleanup of cleanupFns) {

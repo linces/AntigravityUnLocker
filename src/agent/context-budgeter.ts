@@ -84,31 +84,88 @@ export function truncateToolOutput(
   return { text, truncated: true };
 }
 
+const DECISION_LINE_RE =
+  /(?:decid|decis|aprov|approved|aprovad|combinad|agreed|chosen|escolha|rule|regra|next step|proximo passo|pendenc|pending|todo|etapa|stage|milestone)/i;
+const ID_TOKEN_RE = /\b(?:tsk|cmd|mir|ckpt|apr|dec|run)_[a-z0-9_-]{4,}\b|#[0-9]{2,}|https?:\/\/\S+/gi;
+
 function summarizeEvictedMessages(evicted: ChatMessage[]): string {
   const counts = { assistant: 0, tool: 0, user: 0, system: 0 };
-  const highlights: string[] = [];
+  const decisionsAndApprovals: string[] = [];
+  const extractedIds = new Set<string>();
+  const pendingNotes: string[] = [];
+  const toolsCalled: string[] = [];
+  const lowSignalNotes: string[] = [];
 
   for (const m of evicted) {
     if (m.role in counts) {
       counts[m.role as keyof typeof counts]++;
     }
-    if (m.tool_calls && m.tool_calls.length > 0) {
-      highlights.push(`- assistant called: ${m.tool_calls.map((t) => t.function.name).join(', ')}`);
-    } else if (m.role === 'tool' && typeof m.content === 'string') {
-      const firstLine = m.content.split(/\r?\n/)[0]?.trim() || '';
-      if (firstLine) {
-        highlights.push(`- tool output: ${firstLine.slice(0, 120)}`);
+
+    const rawText =
+      typeof m.content === 'string'
+        ? m.content
+        : Array.isArray(m.content)
+        ? m.content.map((p) => p.text || '').join(' ')
+        : '';
+
+    const foundIds = rawText.match(ID_TOKEN_RE);
+    if (foundIds) {
+      for (const idToken of foundIds) {
+        extractedIds.add(idToken.slice(0, 120));
       }
-    } else if (m.role === 'assistant' && typeof m.content === 'string' && m.content.trim()) {
-      highlights.push(`- assistant note: ${m.content.trim().slice(0, 120)}`);
-    } else if (m.role === 'user' && typeof m.content === 'string' && m.content.trim()) {
-      highlights.push(`- user follow-up: ${m.content.trim().slice(0, 120)}`);
+    }
+
+    if (m.tool_calls && m.tool_calls.length > 0) {
+      toolsCalled.push(`- called: ${m.tool_calls.map((t) => t.function.name).join(', ')}`);
+    } else if (m.role === 'tool' && rawText.trim()) {
+      const firstLine = rawText.split(/\r?\n/)[0]?.trim() || '';
+      if (DECISION_LINE_RE.test(rawText)) {
+        decisionsAndApprovals.push(`- tool signal: ${firstLine.slice(0, 140)}`);
+      } else if (firstLine) {
+        toolsCalled.push(`- tool result: ${firstLine.slice(0, 110)}`);
+      }
+    } else if ((m.role === 'assistant' || m.role === 'user') && rawText.trim()) {
+      const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      let capturedHighSignal = false;
+      for (const line of lines) {
+        if (/(?:pending|pendenc|proximo|next step|falt|remaining|blocker)/i.test(line)) {
+          pendingNotes.push(`- ${m.role}: ${line.slice(0, 160)}`);
+          capturedHighSignal = true;
+        } else if (DECISION_LINE_RE.test(line)) {
+          decisionsAndApprovals.push(`- ${m.role}: ${line.slice(0, 160)}`);
+          capturedHighSignal = true;
+        }
+      }
+      if (!capturedHighSignal) {
+        lowSignalNotes.push(`- ${m.role} note: ${lines[0].slice(0, 100)}`);
+      }
     }
   }
 
   const header = `[Compacted History — ${evicted.length} earlier message(s) omitted (assistant=${counts.assistant}, tool=${counts.tool}, user=${counts.user})]`;
-  const body = highlights.join('\n');
-  const combined = body ? `${header}\n${body}` : header;
+  const prioritySections: string[] = [header];
+
+  if (decisionsAndApprovals.length > 0) {
+    prioritySections.push('Decisions & Approvals:', ...decisionsAndApprovals.slice(0, 12));
+  }
+  if (pendingNotes.length > 0) {
+    prioritySections.push('Pending & Next Steps:', ...pendingNotes.slice(0, 10));
+  }
+  if (extractedIds.size > 0) {
+    prioritySections.push(`Preserved IDs & Refs: ${[...extractedIds].slice(0, 20).join(', ')}`);
+  }
+  if (toolsCalled.length > 0) {
+    prioritySections.push('Tool History:', ...toolsCalled.slice(0, 10));
+  }
+
+  let combined = prioritySections.join('\n');
+  // Append low-signal chatter only if substantial summary budget remains
+  if (combined.length < MAX_SUMMARY_CHARS - 300 && lowSignalNotes.length > 0) {
+    const rest = ['Earlier Notes:', ...lowSignalNotes.slice(0, 4)].join('\n');
+    if (combined.length + rest.length + 1 <= MAX_SUMMARY_CHARS) {
+      combined = `${combined}\n${rest}`;
+    }
+  }
 
   if (combined.length > MAX_SUMMARY_CHARS) {
     return combined.slice(0, MAX_SUMMARY_CHARS - 20) + '\n... [summary clipped]';

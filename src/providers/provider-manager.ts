@@ -21,6 +21,7 @@ import {
   DEFENSIVE_MAX_TOKENS_ON_402,
   type ReplacementRequirements,
 } from './model-lifecycle';
+import { CostRouter } from './cost-router';
 import type {
   ILLMProvider,
   ProviderConfig,
@@ -96,6 +97,7 @@ export class ProviderManager implements vscode.Disposable {
   private envKeys = new Map<string, string>();
   private discoveryService: ModelDiscoveryService;
   public readonly lifecycleManager: ModelLifecycleManager;
+  public readonly costRouter: CostRouter;
 
   private isUpdatingConfig = false;
   private lastConfigUpdateTime = 0;
@@ -125,6 +127,7 @@ export class ProviderManager implements vscode.Disposable {
       (msg) => this.log(msg),
       context.globalState
     );
+    this.costRouter = new CostRouter();
 
     // Initialize Model Discovery Service with persistent cache and lifecycle status
     this.discoveryService = new ModelDiscoveryService(

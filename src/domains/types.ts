@@ -35,11 +35,17 @@ export interface WorkspaceRule {
   alwaysApply: boolean;
   /** Rule precedence weight (higher = evaluated first) */
   priority: number;
+  /** Optional version extracted from frontmatter */
+  version?: string;
 }
 
 export interface DomainRuleSummary {
   totalRules: number;
   sourcesFound: Record<RuleSource, number>;
+  rulesHash?: string;
+  version?: string;
+  detectedDomains?: string[];
+  transversalRepo?: TransversalRepoStatus;
   rules: Array<{
     id: string;
     source: RuleSource;
@@ -48,4 +54,22 @@ export interface DomainRuleSummary {
     alwaysApply: boolean;
     hasGlobs: boolean;
   }>;
+}
+
+export interface TransversalRepoStatus {
+  configured: boolean;
+  path?: string;
+  available: boolean;
+  warning?: string;
+  ruleCount: number;
+}
+
+export interface GovernanceManifest {
+  rulesHash: string;
+  version: string;
+  loadedAt: number;
+  workspaceRoot?: string;
+  detectedDomains: string[];
+  totalRules: number;
+  transversalRepo: TransversalRepoStatus;
 }

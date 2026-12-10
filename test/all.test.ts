@@ -25,3 +25,7 @@ import './agent-engine-v2.test';
 import './bugfix-v0171.test';
 import './enterprise-v100.test';
 import './frontier-v110.test';
+import './block3-memory-situational.test';
+import './block2-rule-harness.test';
+import './block1-mcp-intensive.test';
+import './block4-cost-routing-queue.test';
