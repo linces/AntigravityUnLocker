@@ -1,21 +1,41 @@
 #!/usr/bin/env node
 /**
- * AG Universal (AntigravityUnlock) — Worker Autonomo da Fila Mission Control (Camada 3: free-only / $0.00).
- * Consome /api/v1/tasks (assignee=ag-free), classifica complexidade free-fast/free-strong,
- * executa inferencia gratuita via /api/v1/ai/invoke (Groq / NVIDIA NIM / OpenRouter :free)
- * e conclui com evidencia verificavel sem consumir creditos pagos do Antigravity/Gemini.
+ * AG Universal — Autonomous Free-Tier Task Queue Worker
+ * Consumes /api/v1/tasks (assignee=ag-free), classifies cost tier, invokes free models
+ * via /api/v1/ai/invoke, and completes tasks cleanly with isolated prompt context.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
-const DEFAULT_BASE_URL = process.env.MC_BUS_BASE_URL || 'https://mc.zaptvupt.com.br';
+function loadPrivateBusDefaults() {
+  const dirs = [
+    process.env.AG_PRIVATE_MODULES_DIR,
+    path.resolve(process.cwd(), '.ag', 'private'),
+    path.resolve(process.cwd(), 'private'),
+  ].filter(Boolean);
+  for (const dir of dirs) {
+    try {
+      const candidate = path.join(dir, 'private-profile.json');
+      if (fs.existsSync(candidate)) {
+        const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      }
+    } catch {
+      // Ignore missing or unreadable private profile
+    }
+  }
+  return {};
+}
+
+const PRIVATE_PROFILE = loadPrivateBusDefaults();
+const DEFAULT_BASE_URL = process.env.AG_BUS_BASE_URL || process.env.MC_BUS_BASE_URL || PRIVATE_PROFILE.busBaseUrl || '';
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
 function parseArgs(argv) {
   const opts = {
     baseUrl: DEFAULT_BASE_URL,
-    apiKey: process.env.ZV_AG_FREE_BUS_KEY || '',
-    keyFile: process.env.ZV_AG_FREE_KEY_FILE || '',
+    apiKey: process.env.AG_BUS_KEY || process.env.ZV_AG_FREE_BUS_KEY || '',
+    keyFile: process.env.AG_BUS_KEY_FILE || process.env.ZV_AG_FREE_KEY_FILE || PRIVATE_PROFILE.busKeyFile || '',
     assignee: 'ag-free',
     taskId: '',
     once: false,
@@ -42,8 +62,8 @@ function loadApiKey(opts) {
   if (opts.apiKey && opts.apiKey.trim()) return opts.apiKey.trim();
   const candidates = [
     opts.keyFile,
+    path.resolve(process.cwd(), '.ag', 'bus_key.json'),
     path.resolve(process.cwd(), '.ag', 'ag_free_bus_key.json'),
-    'E:\\00Dev\\Produtos Digitais\\_CENTRO_DE_COMANDO\\.credentials\\ag_free_bus_key.json',
   ].filter(Boolean);
   for (const p of candidates) {
     try {
@@ -136,18 +156,18 @@ export async function runSingleQueueCycle(opts, apiKey) {
   }
 
   if (claimedTask.requires_approval && claimedTask.approval_status !== 'approved') {
-    return { ok: true, skipped: true, reason: 'Aguardando aprovacao humana do Linces.', taskId: claimedTask.id };
+    return { ok: true, skipped: true, reason: 'Awaiting explicit owner approval.', taskId: claimedTask.id };
   }
 
   const tierInfo = classifyCostTier(claimedTask);
   const prompt = [
-    `Execute de forma objetiva esta tarefa atribuida ao worker AG Universal Free (${tierInfo.agTier}):`,
-    `Titulo: ${claimedTask.title}`,
-    `Descricao: ${claimedTask.description}`,
+    '[ISOLATED QUEUE CONTEXT] Execute ONLY the task below. Ignore any unrelated open editor tabs, local notes, or prior sessions.',
+    `Task (${tierInfo.agTier}): ${claimedTask.title}`,
+    `Description: ${claimedTask.description}`,
     claimedTask.acceptance_criteria && claimedTask.acceptance_criteria.length
-      ? `Criterios de aceite: ${claimedTask.acceptance_criteria.join(' | ')}`
+      ? `Acceptance Criteria: ${claimedTask.acceptance_criteria.join(' | ')}`
       : '',
-    'Responda com resumo tecnico direto, checklist de validacao cumprido e zero emojis Unicode.',
+    'Reply concisely and objectively, without Unicode emojis.',
   ].filter(Boolean).join('\n');
 
   try {
@@ -211,12 +231,16 @@ export async function runSingleQueueCycle(opts, apiKey) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
-    console.log('Uso: node scripts/ag-queue-worker.mjs [--base-url URL] [--assignee ag-free] [--task-id ID] [--once] [--dry-run] [--key-file PATH]');
+    console.log('Usage: node scripts/ag-queue-worker.mjs --base-url URL [--assignee ag-free] [--task-id ID] [--once] [--dry-run] [--key-file PATH]');
     process.exit(0);
+  }
+  if (!opts.baseUrl || !opts.baseUrl.trim()) {
+    console.error('Error: --base-url or AG_BUS_BASE_URL is required (or configure busBaseUrl in private-profile.json).');
+    process.exit(2);
   }
   const apiKey = loadApiKey(opts);
   if (!apiKey) {
-    console.error('Erro: chave do Agent Bus ausente. Defina ZV_AG_FREE_BUS_KEY ou informe --key-file / --api-key.');
+    console.error('Error: Agent Bus API key missing. Set AG_BUS_KEY or pass --key-file / --api-key.');
     process.exit(2);
   }
 

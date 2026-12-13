@@ -5,6 +5,16 @@ Todas as alterações relevantes da extensão **AG Universal AI** são documenta
 O formato segue o padrão [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt-BR/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-13
+
+### Adicionado & Endurecido
+- **Isolamento de Contexto por Workspace (`src/chat/context-guard.ts`)**: blindagem de escopo para sessões, arquivos e memórias de projeto, evitando cruzamento entre repositórios locais distintos.
+- **Guarda de Fronteira Pública (`scripts/audit-public-boundary.mjs`, `npm run lint:public`)**: auditoria automatizada de código, scripts, testes e documentação para impedir vazamento de caminhos locais, identificadores privados ou prefixos de tokens no repositório público.
+- **Higienização de Documentação e Domínios**: remoção de caminhos absolutos de máquina e referências internas em `.agents/AGENTS.md`, `CHANGELOG.md`, módulos de domínio e testes.
+
+### Validado
+- `npx tsc --noEmit`, `npm run lint`, `npm run lint:public`, `npm run lint:vibe`, `npm test` (`157 passing`) e `npm run build:prod`.
+
 ## [1.1.0] - 2026-11-27
 
 ### Adicionado
@@ -15,7 +25,7 @@ e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt
 - **Propagação de Cancelamento em Sub-agentes** (`src/agent/subagent-manager.ts`, `src/ui/sidebar-webview.ts`): propagação estrita de `AbortSignal`/`CancellationToken` para todos os sub-agentes em paralelo e acionamento de `abortAll()` pelo botão **`Stop`**.
 
 ### Validado
-- `144 passing` testes unitários (`npm test`, incluindo [test/frontier-v110.test.ts](test/frontier-v110.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+- `144 passing` testes unitários (`npm test`, incluindo [test/frontier-v110.test.ts](test/frontier-v110.test.ts)), zero erros de TypeScript/ESLint e zero violações do contrato visual UI/UX.
 
 ## [1.0.0] - 2026-11-27
 
@@ -27,7 +37,7 @@ e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt
 - **Empacotamento Enxuto & CI/CD no GitHub Actions (`AUD-06`)** (`.vscodeignore`, `esbuild.config.mjs`, `package.json`, `.github/workflows/ci.yml`): inclusão do modo minificado de produção (`build:prod`, `dist/extension.js` em 336,3 KB), exclusão de bundles de teste, sourcemaps e arquivos internos no `.vscodeignore` (`.vsix` final com 9 arquivos, 680,52 KB) e pipeline automatizado em `.github/workflows/ci.yml`.
 
 ### Validado
-- `137 passing` testes unitários (`npm test`, incluindo [test/enterprise-v100.test.ts](test/enterprise-v100.test.ts) e cobertura dos 5 módulos UI em [test/anti-vibe-contract.test.ts](test/anti-vibe-contract.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+- `137 passing` testes unitários (`npm test`, incluindo [test/enterprise-v100.test.ts](test/enterprise-v100.test.ts) e cobertura dos 5 módulos UI em [test/anti-vibe-contract.test.ts](test/anti-vibe-contract.test.ts)), zero erros de TypeScript/ESLint e zero violações do contrato visual UI/UX.
 
 ## [0.17.1] - 2026-11-27
 
@@ -41,7 +51,7 @@ e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt
 - **Participante `@ag` & Metadados (`AUD-09`, `AUD-10`)** (`src/chat/participant.ts`, `src/lm/chat-provider.ts`, `src/providers/openai-adapter.ts`, `package.json`): `systemPrompt` enviado com `role: 'system'`, suporte a `/tools`, descarte de listener de cancelamento e alinhamento da URL oficial do repositório.
 
 ### Validado
-- `132 passing` testes unitários (`npm test`, incluindo [test/bugfix-v0171.test.ts](test/bugfix-v0171.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+- `132 passing` testes unitários (`npm test`, incluindo [test/bugfix-v0171.test.ts](test/bugfix-v0171.test.ts)), zero erros de TypeScript/ESLint e zero violações do contrato visual UI/UX.
 
 ## [0.17.0] - 2026-11-27
 
@@ -53,7 +63,7 @@ e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt
 - **Botão `Stop` na Barra Lateral & Configurações** (`src/ui/sidebar-webview.ts`, `src/extension.ts`, `package.json`): controle de aborto em tempo real (`abort` / `aborted`) para Chat, Plan e Agent, e configurações `agent.maxIterations`, `agent.maxContextTokens` e `agent.enableParallelReadTools`.
 
 ### Validado
-- `125 passing` testes unitários (`npm test`, incluindo [test/agent-engine-v2.test.ts](test/agent-engine-v2.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+- `125 passing` testes unitários (`npm test`, incluindo [test/agent-engine-v2.test.ts](test/agent-engine-v2.test.ts)), zero erros de TypeScript/ESLint e zero violações do contrato visual UI/UX.
 
 ## [0.16.0] - 2026-11-27
 
@@ -64,7 +74,7 @@ e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt
 - **Modos `Ask / Plan / Agent` & Badges de Risco na Barra Lateral** (`src/ui/sidebar-webview.ts`, `src/extension.ts`, `package.json`): seletor segmentado `Ask | Plan | Agent`, fluxo dedicado somente leitura `handlePlan()`, comando `/tools`, badge `Tools` no cabeçalho, badges de nível de risco nos cards de aprovação, configuração `ag-universal-ai.agent.defaultMode` e comandos `ag-universal-ai.reloadCustomTools` / `ag-universal-ai.listCustomTools`.
 
 ### Validado
-- `117 passing` testes unitários (`npm test`, incluindo [test/custom-tool-forge.test.ts](test/custom-tool-forge.test.ts)), zero erros de TypeScript/ESLint e zero violações Anti-Vibe Coding.
+- `117 passing` testes unitários (`npm test`, incluindo [test/custom-tool-forge.test.ts](test/custom-tool-forge.test.ts)), zero erros de TypeScript/ESLint e zero violações do contrato visual UI/UX.
 
 ## [0.15.0] - 2026-11-27
 
@@ -86,7 +96,7 @@ e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt
 ### Adicionado
 - **Motor de Ciclo de Vida & Auto-Healing de Modelos** (`src/providers/model-lifecycle.ts`): classificação de falhas em 8 categorias (`retired`, `billing`, `quota`, `rate_limit`, `auth`, `timeout`, `network`, `unknown`), quarentena/cooldown persistente (`ag.modelLifecycle.records`), reconciliação com catálogo `/models` ao vivo, ranqueamento de substitutos por capacidade e micro-probe opcional de 1 token.
 - **Orquestração Resiliente de Provedores**: implementados `chatWithResilience()`, `streamWithResilience()`, `reconcileProviderCatalog()`, `auditConfiguredModels()`, `undoLastHeal()`, `onDidHealModel`, comando `ag-universal-ai.auditModels`, preset `google-gemini` e banner de reversão (`Desfazer`) na Barra Lateral.
-- **Integração Anti-Vibe Coding em 6 Camadas**: regras ESLint Anti-Vibe (`eslint.config.mjs`), verificador canônico (`scripts/check-vibe.mjs`, `npm run lint:vibe`), testes de contrato de UI/CSP (`test/anti-vibe-contract.test.ts`) e bloqueio automático em `prepackage` / `vscode:prepublish`.
+- **Integração Sentinel UI/UX em 6 Camadas**: regras ESLint UI/UX (`eslint.config.mjs`), verificador canônico (`scripts/check-vibe.mjs`, `npm run lint:vibe`), testes de contrato de UI/CSP (`test/anti-vibe-contract.test.ts`) e bloqueio automático em `prepackage` / `vscode:prepublish`.
 
 ### Alterado & Endurecido
 - **Descoberta Estrita ao Vivo**: `OpenAICompatibleAdapter.listModels()` e `ModelDiscoveryService` deixam de ressuscitar presets obsoletos ou simular respostas `[Live]` em falhas.
@@ -208,7 +218,7 @@ e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt
   - ⚡ **Cursor**: `.cursorrules`, `.cursor/rules/*.md`, `.cursor/rules/*.mdc` (com parsing de frontmatter YAML, `description`, `globs` e `alwaysApply`).
   - 🏄 **Windsurf / Codeium**: `.windsurfrules`, `.windsurf/rules/*.md`.
   - 🐙 **GitHub Copilot**: `.github/copilot-instructions.md`.
-  - 🧠 **Claude Code**: `CLAUDE.md`, `.claude/rules/*.md`.
+  - **CLAUDE Rules**: `CLAUDE.md`, `.claude/rules/*.md`.
   - 🌐 **Domínios Transversais**: Repositório central com scripts DEE (`ag-universal-ai.domainRepositoryPath`).
 - **Injeção de Contexto & Precedência Ponderada**: Regras agregadas são injetadas automaticamente no System Prompt do Chat (`@ag`), Sidebar Webview e `AgentEngine`, com ordenação de prioridade (`agents (100)` > `cursor (90)` > `windsurf (80)` > `copilot (70)` > `claude (65)` > `transversal-domain (60)`).
 - **Matching Dinâmico de Globs em Tempo Real**: Avaliação dinâmica de padrões de arquivo (`*.ts`, `src/api/**/*.ts`, `**/*.tsx`) contra o documento ativo no editor, garantindo que regras específicas de tecnologia sejam aplicadas apenas quando relevante.
@@ -394,7 +404,7 @@ e o projeto adota [Versionamento Semântico (SemVer)](https://semver.org/lang/pt
 
 ### Fixed & Enhanced
 - **Webview UI Syntax Resilience**: Solved root-level script parsing crash in webview template string generator (`getScript()`). Restored 100% IPC responsiveness for Send, Dashboard, Clear, New Session, and Attach File buttons.
-- **Central Domain Synchronization**: Promoted Webview IPC resilience invariants and Direct MCP Architecture patterns to the central transversal domain hub (`E:\00Dev\agent skills e mais prod`).
+- **Central Domain Synchronization**: Promoted Webview IPC resilience invariants and Direct MCP Architecture patterns to the central transversal domain hub (`%AG_DOMAIN_REPO_PATH%`).
 
 ---
 

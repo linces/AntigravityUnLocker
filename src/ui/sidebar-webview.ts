@@ -15,6 +15,11 @@ import type { AgentPlanner } from '../agent/planner';
 import { PersonaRegistry } from '../agent/personas';
 import { getAllPresets, getPreset } from '../providers/provider-registry';
 import { buildSystemPrompt, buildSlashCommandPrompt } from '../chat/prompt-builder';
+import {
+  isIsolatedTaskPrompt,
+  shouldAttachActiveEditor,
+  shouldAttachProjectContextFiles,
+} from '../chat/context-guard';
 import { AGDiffProvider } from './diff-provider';
 import { getSidebarHtml } from './sidebar-template';
 import { getMentionSuggestions, resolveMentionsInPrompt } from '../chat/mention-resolver';
@@ -501,13 +506,19 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         return;
       }
 
-      // Determine active file for contextual rules + persistent project memory
+      // Determine active file only when prompt explicitly targets the open editor or selection
       const ed = vscode.window.activeTextEditor;
-      const activeFile = ed ? vscode.workspace.asRelativePath(ed.document.uri) : undefined;
-      const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
-      const memoryPrompt = this.memoryManager?.getAggregatedMemoryPrompt();
+      const isolatedTask = isIsolatedTaskPrompt(text);
+      const hasSelection = Boolean(ed && ed.document.getText(ed.selection).trim());
+      const attachEditor = Boolean(ed && shouldAttachActiveEditor(text, hasSelection, slash));
+      const activeFile = attachEditor && ed ? vscode.workspace.asRelativePath(ed.document.uri) : undefined;
+      const rulesPrompt = isolatedTask ? undefined : this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
+      const memoryPrompt = isolatedTask ? undefined : this.memoryManager?.getAggregatedMemoryPrompt();
 
       let sysPrompt = slash ? buildSlashCommandPrompt(slash, rulesPrompt) : buildSystemPrompt(rulesPrompt);
+      if (isolatedTask) {
+        sysPrompt = '[ISOLATED CONTEXT MODE] Answer ONLY using the prompt below. Ignore unrelated open editor tabs, local notes, and prior session turns.\n\n' + sysPrompt;
+      }
       if (memoryPrompt && memoryPrompt.trim()) {
         sysPrompt += `\n\n${memoryPrompt.trim()}`;
       }
@@ -515,9 +526,9 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         sysPrompt = PersonaRegistry.buildSystemPrompt(personaId, sysPrompt);
       }
 
-      // Add editor context
+      // Add editor context only when explicitly relevant
       let ctx = '';
-      if (ed) {
+      if (attachEditor && ed) {
         const rel = vscode.workspace.asRelativePath(ed.document.uri);
         const sel = ed.document.getText(ed.selection);
         if (sel.trim()) {
@@ -538,15 +549,16 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       }
 
       // Auto-detect folder / workspace analysis request or @workspace mention
-      const lowerText = text.toLowerCase();
+      const lowerText = isolatedTask ? '' : text.toLowerCase();
       const isWorkspaceRequest =
-        lowerText.includes('@workspace') ||
-        lowerText.includes('folder') ||
-        lowerText.includes('pasta') ||
-        lowerText.includes('projeto') ||
-        lowerText.includes('diretório') ||
-        lowerText.includes('diretorio') ||
-        lowerText.includes('estrutura');
+        !isolatedTask &&
+        (lowerText.includes('@workspace') ||
+          lowerText.includes('folder') ||
+          lowerText.includes('pasta') ||
+          lowerText.includes('projeto') ||
+          lowerText.includes('diretório') ||
+          lowerText.includes('diretorio') ||
+          lowerText.includes('estrutura'));
 
       if (isWorkspaceRequest) {
         try {
@@ -564,28 +576,32 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
         }
       }
 
-      // Auto-detect project context files
-      try {
-        const contextFiles = await vscode.workspace.findFiles(
-          '{contexto.md,notas.md,.ag/context.md,context.md,AGENTS.md}',
-          '**/node_modules/**',
-          5
-        );
-        for (const fileUri of contextFiles) {
-          const doc = await vscode.workspace.openTextDocument(fileUri);
-          const rel = vscode.workspace.asRelativePath(fileUri);
-          ctx += `\n\n[Project Context File (${rel})]:\n${doc.getText()}`;
+      // Auto-detect project context files only on non-isolated turns
+      if (shouldAttachProjectContextFiles(text)) {
+        try {
+          const contextFiles = await vscode.workspace.findFiles(
+            '{contexto.md,notas.md,.ag/context.md,context.md,AGENTS.md}',
+            '**/node_modules/**',
+            5
+          );
+          for (const fileUri of contextFiles) {
+            const doc = await vscode.workspace.openTextDocument(fileUri);
+            const rel = vscode.workspace.asRelativePath(fileUri);
+            ctx += `\n\n[Project Context File (${rel})]:\n${doc.getText()}`;
+          }
+        } catch (e) {
+          this.log(`Error reading project context files: ${e}`);
         }
-      } catch (e) {
-        this.log(`Error reading project context files: ${e}`);
       }
 
       const activeSession = this.sessionManager.getActiveSession();
-      const sessionHistory = activeSession.messages;
+      const sessionHistory = isolatedTask
+        ? activeSession.messages.slice(-1)
+        : activeSession.messages.slice(-6);
 
       const msgs = [
         { role: 'system' as const, content: sysPrompt },
-        ...sessionHistory.slice(-6).map(m => ({ role: m.role as any, content: Array.isArray(m.content) ? JSON.parse(JSON.stringify(m.content)) : m.content })),
+        ...sessionHistory.map(m => ({ role: m.role as any, content: Array.isArray(m.content) ? JSON.parse(JSON.stringify(m.content)) : m.content })),
       ];
       if (ctx && msgs.length > 0) {
         const lastMsg = msgs[msgs.length - 1];
@@ -744,10 +760,13 @@ export class AGSidebarWebviewProvider implements vscode.WebviewViewProvider, vsc
       let streamedLog = `**[Plan Mode — Read-Only | ${persona.name}]** *Inspecting workspace (mutating tools blocked)...*\n\n`;
       this.post({ type: 'chunk', text: streamedLog });
 
+      const isolatedPlanTask = isIsolatedTaskPrompt(goal);
       const activeEd = vscode.window.activeTextEditor;
-      const activeFile = activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
-      const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
-      const memoryPrompt = this.memoryManager?.getAggregatedMemoryPrompt();
+      const planHasSelection = Boolean(activeEd && activeEd.document.getText(activeEd.selection).trim());
+      const attachPlanEd = Boolean(activeEd && shouldAttachActiveEditor(goal, planHasSelection));
+      const activeFile = attachPlanEd && activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
+      const rulesPrompt = isolatedPlanTask ? undefined : this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
+      const memoryPrompt = isolatedPlanTask ? undefined : this.memoryManager?.getAggregatedMemoryPrompt();
       const mentionResolved = await resolveMentionsInPrompt(goal, this.toolRegistry);
 
       let planSystemPrompt = `You are AG Universal AI Operating in Strict READ-ONLY PLAN MODE (${persona.name}).
@@ -858,10 +877,13 @@ Instructions:
         .map((s) => `• Step ${s.id}: ${s.description}`)
         .join('\n');
 
+      const isolatedAgentTask = isIsolatedTaskPrompt(goal);
       const activeEd = vscode.window.activeTextEditor;
-      const activeFile = activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
-      const rulesPrompt = this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
-      const memoryPrompt = this.memoryManager?.getAggregatedMemoryPrompt();
+      const agentHasSelection = Boolean(activeEd && activeEd.document.getText(activeEd.selection).trim());
+      const attachAgentEd = Boolean(activeEd && shouldAttachActiveEditor(goal, agentHasSelection));
+      const activeFile = attachAgentEd && activeEd ? vscode.workspace.asRelativePath(activeEd.document.uri) : undefined;
+      const rulesPrompt = isolatedAgentTask ? undefined : this.domainRulesManager?.getAggregatedRulesPrompt(activeFile);
+      const memoryPrompt = isolatedAgentTask ? undefined : this.memoryManager?.getAggregatedMemoryPrompt();
       const mentionResolved = await resolveMentionsInPrompt(goal, this.toolRegistry);
 
       let agentSystemPrompt = `You are AG Universal AI Autonomous Agent operating under the ${persona.name} persona (${persona.title}).

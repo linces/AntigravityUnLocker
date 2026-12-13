@@ -22,31 +22,31 @@ describe('Bloco 3 — Memoria e Consciencia Situacional 100%', () => {
     await session1.initialize();
 
     await session1.saveMemory({
-      key: 'zaptvupt_licenca_desktop',
+      key: 'acme_licenca_desktop',
       title: 'Modelo de Licenciamento Desktop Pro',
       category: 'decision',
       content: 'Licenca anual 12 meses + 7 dias trial para usuario final sem fontes.',
-      tags: ['zaptvupt', 'licenciamento'],
-      source: { actor: 'Linces', origin: 'user' },
+      tags: ['acme', 'licenciamento'],
+      source: { actor: 'Owner', origin: 'user' },
     });
 
     await session1.recordMilestone({
-      goal: 'Publicar Etiquetas Pro nos 3 canais ZaptVupt (Etapa 1..3)',
+      goal: 'Publicar Catalogo Suite nos 3 canais principais (Etapa 1..3)',
       stage: 'Etapa 2/3 — Publicacao nos canais YouTube concluida',
-      decision: 'Separacao estrita 1:1: Delphi -> Linces Marques, B2B -> ZaptVupt, Concursos -> ZapConcursos',
-      source: 'Capivara + Linces',
+      decision: 'Separacao estrita 1:1: Dev -> Canal Dev, B2B -> Canal Comercial, Exames -> Canal Exames',
+      source: 'Orchestrator + Owner',
       pendingItems: ['Etapa 3/3: Sincronizar metricas e fechar tsk_e44945505c88'],
-      nextStep: 'Rodar sync_social_metrics via atlas_command_create e concluir tsk_e44945505c88',
+      nextStep: 'Rodar sync_social_metrics via orchestrator_command_create e concluir tsk_e44945505c88',
       ids: ['tsk_e44945505c88', 'cmd_0ca278f2bab4'],
     });
 
     // Fato novo contradizendo versao inicial deve substituir mantendo historico
     const updated = await session1.saveMemory({
-      key: 'zaptvupt_licenca_desktop',
+      key: 'acme_licenca_desktop',
       title: 'Modelo de Licenciamento Desktop Pro',
       category: 'decision',
       content: 'Licenca anual 12 meses + 7 dias trial sem marca dagua, marca dagua apos dia 7 e trava apos dia 14.',
-      source: { actor: 'Linces', origin: 'user' },
+      source: { actor: 'Owner', origin: 'user' },
       supersedeReason: 'Regra detalhada de trial 7d -> marca dagua -> bloqueio dia 14',
     });
 
@@ -65,18 +65,18 @@ describe('Bloco 3 — Memoria e Consciencia Situacional 100%', () => {
 
     const resume = session2.buildResumeBriefing();
     assert.ok(resume.includes('Etapa 2/3'));
-    assert.ok(resume.includes('Capivara + Linces'));
+    assert.ok(resume.includes('Orchestrator + Owner'));
     assert.ok(resume.includes('Next Step (confirm to continue):'));
 
     // Busca na memoria antes de perguntar ao usuario
-    const lookup = session2.searchBeforeAsking('Qual o modelo de licenca desktop pro e qual canal usa Etiquetas?');
+    const lookup = session2.searchBeforeAsking('Qual o modelo de licenca desktop pro e qual canal usa Catalogo?');
     assert.strictEqual(lookup.found, true);
-    assert.ok(lookup.hits.some((h) => h.key === 'zaptvupt_licenca_desktop'));
+    assert.ok(lookup.hits.some((h) => h.key === 'acme_licenca_desktop'));
     assert.ok(lookup.matchedDecisions.some((d) => d.includes('Separacao estrita 1:1')));
 
     const promptCtx = session2.getAggregatedMemoryPrompt();
     assert.ok(promptCtx.includes('Situational Resume Briefing'));
-    assert.ok(promptCtx.includes('[source: Linces @'));
+    assert.ok(promptCtx.includes('[source: Owner @'));
   });
 
   it('Compactacao inteligente preserva decisoes, aprovacoes, IDs e pendencias e mantem pares tool_calls/tool intactos', () => {
@@ -88,7 +88,7 @@ describe('Bloco 3 — Memoria e Consciencia Situacional 100%', () => {
       { role: 'assistant', content: `Tudo certo por aqui. ${filler}` },
       {
         role: 'assistant',
-        content: 'Decisao registrada: manter host mc.zaptvupt.com.br para tsk_e44945505c88.',
+        content: 'Decisao registrada: manter host bus.example.com para tsk_e44945505c88.',
       },
       { role: 'user', content: 'Pendencia: rodar deploy --mc-only apos teste unitario. cmd_abc9988' },
       {

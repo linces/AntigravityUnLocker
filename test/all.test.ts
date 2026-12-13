@@ -29,3 +29,4 @@ import './block3-memory-situational.test';
 import './block2-rule-harness.test';
 import './block1-mcp-intensive.test';
 import './block4-cost-routing-queue.test';
+import './context-isolation-and-boundary.test';

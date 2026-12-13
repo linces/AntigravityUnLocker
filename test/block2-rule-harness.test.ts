@@ -27,16 +27,16 @@ describe('Bloco 2 — Harness de Regras 100%', () => {
       fs.mkdirSync(path.join(tmpWs, '.agents'), { recursive: true });
       fs.writeFileSync(
         path.join(tmpWs, '.agents', 'AGENTS.md'),
-        '---\nversion: 3.2.0\n---\n# ZaptVupt Store Rules\nZero emojis, licenca anual, aprovar deploy.'
+        '---\nversion: 3.2.0\n---\n# Acme Commercial Store Rules\nZero emojis, licenca anual, aprovar deploy.'
       );
-      setMockWorkspaceFolders([{ name: 'zaptvupt_store', path: tmpWs }]);
+      setMockWorkspaceFolders([{ name: 'acme_store', path: tmpWs }]);
 
       const rulesMgr = new DomainRulesManager(outputChannel);
       await rulesMgr.discoverRules();
       const manifest = rulesMgr.getGovernanceManifest();
       assert.ok(manifest.rulesHash && manifest.rulesHash !== 'empty-000000');
       assert.strictEqual(manifest.version, '3.2.0');
-      assert.ok(manifest.detectedDomains.includes('zaptvupt'));
+      assert.ok(manifest.detectedDomains.includes('commercial'));
 
       const registry = new ToolRegistry(outputChannel, rulesMgr);
       const harness = new RuleHarness();
@@ -75,8 +75,8 @@ describe('Bloco 2 — Harness de Regras 100%', () => {
                         function: {
                           name: 'ag_writeFile',
                           arguments: JSON.stringify({
-                            path: 'lp_etiquetas.html',
-                            content: '<h1>Oferta \u{1F680} Etiquetas Pro</h1>',
+                            path: 'lp_catalog.html',
+                            content: '<h1>Oferta \u{1F680} Catalogo Suite</h1>',
                           }),
                         },
                       },
@@ -87,7 +87,7 @@ describe('Bloco 2 — Harness de Regras 100%', () => {
                           name: 'ag_writeFile',
                           arguments: JSON.stringify({
                             path: 'copy_vendas.md',
-                            content: 'Licenca vitalicia sem fonte! Veja https://zaptvupt.com.br/',
+                            content: 'Licenca vitalicia sem fonte! Veja https://example.com/',
                           }),
                         },
                       },
@@ -130,7 +130,7 @@ describe('Bloco 2 — Harness de Regras 100%', () => {
                           arguments: JSON.stringify({
                             path: 'copy_limpa.md',
                             content:
-                              'Etiquetas Pro 2026: Licenca Anual (12 meses) com 7 dias gratis em https://zaptvupt.com.br/lp/etiquetas-pro/?utm_source=yt',
+                              'Catalogo Suite 2026: Licenca Anual (12 meses) com 7 dias gratis em https://example.com/lp/catalogo/?utm_source=yt',
                           }),
                         },
                       },
@@ -165,7 +165,7 @@ describe('Bloco 2 — Harness de Regras 100%', () => {
       engine.setDomainRulesManager(rulesMgr);
       engine.setRuleHarness(harness);
 
-      const res = await engine.run('Escrever copy ZaptVupt e fazer deploy', 'Base prompt', undefined, undefined, undefined, {
+      const res = await engine.run('Escrever copy comercial e fazer deploy', 'Base prompt', undefined, undefined, undefined, {
         mode: 'agent',
         approvalPolicy: 'always',
         skipCheckpoint: true,
@@ -177,7 +177,7 @@ describe('Bloco 2 — Harness de Regras 100%', () => {
       assert.ok(blockedJoined.includes('COMMERCIAL_NO_PERPETUAL_ENDUSER'));
       assert.ok(blockedJoined.includes('COMMERCIAL_BARE_HOME_FORBIDDEN'));
       assert.ok(blockedJoined.includes('SENSITIVE_ACTION_APPROVAL_REQUIRED'));
-      assert.strictEqual(getMockFile('/mock/workspace/lp_etiquetas.html'), undefined);
+      assert.strictEqual(getMockFile('/mock/workspace/lp_catalog.html'), undefined);
 
       // Copy limpa executou sem friccao
       const cleanCall = res.toolCalls.find((t) => t.name === 'ag_writeFile' && String(t.args.path) === 'copy_limpa.md');
@@ -192,8 +192,8 @@ describe('Bloco 2 — Harness de Regras 100%', () => {
       assert.ok(res.auditReport.markdownSummary.includes('Rule Harness Self-Audit'));
 
       // Excecao explicita registrada permite passar sem silencio
-      const exc = harness.approveException('ANTI_VIBE_ZERO_EMOJI', 'demo_note.md', 'Exemplo didatico', 'Linces');
-      assert.strictEqual(exc.approvedBy, 'Linces');
+      const exc = harness.approveException('ANTI_VIBE_ZERO_EMOJI', 'demo_note.md', 'Exemplo didatico', 'owner');
+      assert.strictEqual(exc.approvedBy, 'owner');
       const retryWithExc = harness.evaluateAction({
         toolName: 'ag_writeFile',
         args: { path: 'demo_note.md', content: 'Demo \u{1F680}' },

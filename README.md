@@ -5,8 +5,8 @@
   <img src="https://img.shields.io/badge/Plataforma-VS%20Code%20%7C%20Antigravity%20IDE-0284c7?style=for-the-badge&logo=visualstudiocode" alt="Plataforma" />
   <img src="https://img.shields.io/badge/Provedores-14%20%2B%20Custom-2563eb?style=for-the-badge&logo=openai" alt="Provedores" />
   <img src="https://img.shields.io/badge/Ferramentas-43%20Nativas-0f766e?style=for-the-badge" alt="Ferramentas" />
-  <img src="https://img.shields.io/badge/Testes-144%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
-  <img src="https://img.shields.io/badge/Versao-1.1.0-1d4ed8?style=for-the-badge" alt="Versão" />
+  <img src="https://img.shields.io/badge/Testes-157%20aprovados-16a34a?style=for-the-badge&logo=mocha" alt="Testes" />
+  <img src="https://img.shields.io/badge/Versao-1.3.0-1d4ed8?style=for-the-badge" alt="Versão" />
   <img src="https://img.shields.io/badge/Licenca-MIT-334155?style=for-the-badge&logo=opensourceinitiative" alt="Licença" />
 </p>
 
@@ -271,4 +271,4 @@ Distribuído sob a licença **MIT**. Consulte o arquivo [./LICENSE](./LICENSE) p
 
 ---
 
-**Versão:** 1.1.0 | **Última Revisão:** 2026-11-27 19:07:00
+**Versão:** 1.3.0 | **Última Revisão:** 2026-12-13 11:05:00

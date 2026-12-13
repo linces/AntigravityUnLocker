@@ -29,7 +29,5 @@
   "ag-universal-ai.inlineCompletion.enabled": true,
   "ag-universal-ai.inlineCompletion.debounceMs": 300,
   "ag-universal-ai.inlineCompletion.maxTokens": 256,
-  "ag-universal-ai.telemetry.enabled": true,
-  "ag-universal-ai.transversalDomainPath": "E:\\00Dev\\agent skills e mais prod",
-  "i18n-ally.localesPaths": ["E:/00Dev/AntigravityUnlock"]
+  "ag-universal-ai.telemetry.enabled": true
 }

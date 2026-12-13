@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { ToolRegistry } from '../tools/tool-registry';
 import type { ToolRiskLevel } from '../agent/approval';
+import { loadPrivateProfile } from '../core/private-extensions';
 
 const MCP_CLIENT_VERSION = '1.2.0';
 const MAX_TELEMETRY_RECORDS = 200;
@@ -689,9 +690,9 @@ const INTENT_ROUTES: Array<{ reason: string; userRe: RegExp; toolRe: RegExp }> =
     toolRe: /(?:github|repo|issue|pull|commit|branch)/i,
   },
   {
-    reason: 'Operacao ou leitura no Mission Control / Atlas / fila de tarefas',
-    userRe: /\b(?:mission\s*control|atlas|capivara|tarefa|tasks?|metricas|metrics|orders|leads|catalogo|publicar|autopilot)\b/i,
-    toolRe: /(?:mission|atlas|task|metric|order|lead|media|social|briefing|capabilities|activity|proposal)/i,
+    reason: 'Operacao ou leitura no control plane / orquestrador / fila de tarefas',
+    userRe: /\b(?:control\s*plane|orchestrator|queue|tarefa|tasks?|metricas|metrics|orders|leads|catalogo|publicar|autopilot)\b/i,
+    toolRe: /(?:control|orchestrator|task|metric|order|lead|media|social|briefing|capabilities|activity|proposal)/i,
   },
   {
     reason: 'Pesquisa web ou leitura de URL externa',
@@ -975,7 +976,12 @@ export class MCPClientManager implements vscode.Disposable {
       return [];
     }
 
-    const matchedRoutes = INTENT_ROUTES.filter((r) => r.userRe.test(msg));
+    const profileRoutes = (loadPrivateProfile(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath).customIntentRoutes || []).map((r) => ({
+      reason: r.reason,
+      userRe: new RegExp(r.userPattern, r.flags || 'i'),
+      toolRe: new RegExp(r.toolPattern, r.flags || 'i'),
+    }));
+    const matchedRoutes = [...INTENT_ROUTES, ...profileRoutes].filter((r) => r.userRe.test(msg));
     if (matchedRoutes.length === 0) {
       return [];
     }

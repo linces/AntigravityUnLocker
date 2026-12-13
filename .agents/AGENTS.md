@@ -1,6 +1,6 @@
 # Workspace Rules - Antigravity Universal AI Provider
 
-## 🏛️ DOMAIN [DEV] MANDATE & COGNITIVE HARNESS
+## DOMAIN [DEV] MANDATE & COGNITIVE HARNESS
 
 This project strictly operates under the **`[dev]` Transversal Domain Rules**:
 0. **Irrevocable Subordination to Transversal Domains**:
@@ -18,18 +18,16 @@ This project strictly operates under the **`[dev]` Transversal Domain Rules**:
 
 ---
 
-## 🗺️ LOCALIZAÇÃO ABSOLUTA DO REPOSITÓRIO DE DOMÍNIOS TRANSVERSAIS (MANDATO INVIOLÁVEL)
+## LOCALIZAÇÃO DO REPOSITÓRIO DE DOMÍNIOS TRANSVERSAIS
 
-> **REGRA NÚMERO 0 — LEI ABSOLUTA PARA QUALQUER AGENTE / PROMPT / SESSÃO / PROJETO**:
-> O repositório central dos domínios de estrutura transversal (`[dev]`, `juridico`, `websites`, `zaptvupt`, `linces`, `intelligence`), scripts DEE (`promote_knowledge.py`, `verify_dee_compliance.py`) e cadastro SSOT de projetos (`projects_registry.yaml`) está **ESTRITAMENTE E INVARIABLEMENTE** localizado em:
+> **REGRA DE CONFIGURAÇÃO PORTÁTIL PARA QUALQUER AGENTE / SESSÃO / PROJETO**:
+> Quando houver um repositório externo de domínios transversais e templates conectado via variável de ambiente `%AG_DOMAIN_REPO_PATH%` (ou configuração `ag-universal-ai.domainRepositoryPath`), utilizar exclusivamente esse ponteiro configurado no ambiente.
 >
-> `E:\00Dev\agent skills e mais prod`
->
-> **NUNCA** procurar em outro caminho, **NUNCA** esquecer esta localização e **SEMPRE** utilizar este diretório raiz para qualquer promoção de conhecimento, consulta de KIs ou execução de scripts do Domain Evolution Engine (DEE).
+> **NUNCA** gravar caminhos absolutos locais, letras de drive pessoais ou nomes internos no repositório público.
 
 ---
 
-## 🔒 PUBLIC GITHUB REPOSITORY SAFETY & PRIVACY RULE
+## PUBLIC GITHUB REPOSITORY SAFETY & PRIVACY RULE
 
 This repository is **100% PUBLIC on GitHub**.
 - **NEVER** expose local file paths, personal usernames, local drive letters, or internal environment PII anywhere in markdown files, source code, comments, or generated outputs.
@@ -37,9 +35,9 @@ This repository is **100% PUBLIC on GitHub**.
 
 ---
 
-## 🎨 Mandatory Transversal Anti-Vibe Coding Process (6-Layer Sentinel & Gate Triggers)
+## Mandatory Transversal Anti-Vibe Coding Process (6-Layer Sentinel & Gate Triggers)
 
-Every agent, subagent, and contributor operating in this repository MUST ALWAYS execute the canonical **SoftArena `[dev]` 6-Layer Transversal Anti-Vibe Sentinel System** (SSOT configured via `AG_DOMAIN_REPO_PATH` / `ag-universal-ai.domainRepositoryPath`):
+Every agent, subagent, and contributor operating in this repository MUST ALWAYS execute the canonical **6-Layer Transversal Anti-Vibe Sentinel System** (SSOT configured via `AG_DOMAIN_REPO_PATH` / `ag-universal-ai.domainRepositoryPath`):
 
 ### Canonical Transversal References
 - **Policy SSOT**: `policies/dev/blueprint_uiux_anti_vibe_coding.md`
@@ -65,7 +63,7 @@ Every agent, subagent, and contributor operating in this repository MUST ALWAYS 
 
 ---
 
-## 📜 Mandatory Documentation Policy
+## Mandatory Documentation Policy
 
 ### 1. NO YAML Frontmatter on README.md
 - **NEVER** add YAML frontmatter blocks (`--- ... ---`) to `README.md`.
@@ -84,7 +82,7 @@ Whenever any feature, code adapter, route, backend model, or documentation file 
 
 ---
 
-## ⚙️ Protocolo de Release & Correção de Webview (VSIX Deployment Workflow)
+## Protocolo de Release & Correção de Webview (VSIX Deployment Workflow)
 
 ### 1. Webview Event Binds & Input Trapping Rule
 - Todos os manipuladores de entrada em Webviews do VS Code (especialmente `<textarea>` e botões da toolbar) devem possuir captura direta (`addEventListener` nos elementos específicos com `e.preventDefault()` e `e.stopPropagation()`) para garantir o acionamento na tecla `Enter` (sem `Shift`) e impedir inserção involuntária de quebra de linha.
@@ -113,8 +111,8 @@ Sempre que uma alteração ou correção em componentes da extensão ou Webview 
 7. Instruir o recarregamento da janela (`Ctrl+Shift+P` -> `Developer: Reload Window`).
 
 ### 5. Protocolo de Aprovação e Commit no Repositório Transversal (DEE-CCP)
-- Sempre que houver edição ou promoção de KIs/skills no repositório transversal (`E:\00Dev\agent skills e mais prod`), deve-se executar imediatamente `python scripts/generate_approval_token.py` (ou `python scripts/promote_knowledge.py --manual`) para gerar o token de aprovação (`.git/dee_session_token`), garantindo que o hook de pré-commit do Git aprove a operação sem bloqueios.
+- Sempre que houver edição ou promoção de KIs/skills no repositório transversal configurado em `%AG_DOMAIN_REPO_PATH%`, executar `python scripts/generate_approval_token.py` (ou `python scripts/promote_knowledge.py --manual`) para gerar o token de aprovação (`.git/dee_session_token`), garantindo que o hook de pré-commit do Git aprove a operação sem bloqueios.
 
 ---
 
-**Versão:** 0.17.0 | **Última Revisão:** 2026-11-27 18:32:00
+**Versão:** 1.3.0 | **Última Revisão:** 2026-12-13 11:05:00

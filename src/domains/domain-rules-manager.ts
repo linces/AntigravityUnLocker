@@ -16,6 +16,7 @@ import type {
   GovernanceManifest,
   TransversalRepoStatus,
 } from './types';
+import { loadPrivateProfile } from '../core/private-extensions';
 
 export class DomainRulesManager implements vscode.Disposable {
   private rules: WorkspaceRule[] = [];
@@ -521,14 +522,22 @@ export class DomainRulesManager implements vscode.Disposable {
   private detectDomainsFromContext(workspaceRoot: string | undefined, rules: WorkspaceRule[]): string[] {
     const domains = new Set<string>();
     const combined = `${workspaceRoot || ''} ${rules.map((r) => `${r.filePath} ${r.content.slice(0, 1500)}`).join(' ')}`.toLowerCase();
+    const profile = loadPrivateProfile(workspaceRoot);
     const markers: Array<[string, RegExp]> = [
-      ['zaptvupt', /\bzaptvupt\b/],
+      ['commercial', /\b(?:ecommerce|storefront|checkout|landing\s*page|commercial)\b/],
       ['delphi', /\bdelphi\b|\bobject pascal\b/],
       ['websites', /\bwebsites?\b|\bseo\b|\blanding page\b/],
-      ['concursos', /\bconcursos?\b|\bibge\b|\bpm-sp\b/],
+      ['concursos', /\bconcursos?\b|\bibge\b|\bexam\b/],
       ['dev', /\bdev\b|\btypescript\b|\bpython\b|\blaravel\b/],
-      ['security', /\bsecurity\b|\bciberseguranca\b|\bsentinela\b/],
+      ['security', /\bsecurity\b|\bciberseguranca\b|\bsentinel\b/],
     ];
+    for (const domainName of profile.brandDomains || []) {
+      const clean = domainName.trim().toLowerCase();
+      if (clean) {
+        const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        markers.push([clean, new RegExp(`\\b${escaped}\\b`, 'i')]);
+      }
+    }
     for (const [domain, re] of markers) {
       if (re.test(combined)) {
         domains.add(domain);

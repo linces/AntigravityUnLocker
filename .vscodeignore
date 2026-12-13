@@ -6,6 +6,12 @@
 .env
 *.env
 *.vsix
+private/
+private-extensions/
+*.private.json
+.ag/private/
+.ag/bus_key.json
+.ag/ag_free_bus_key.json
 implementation_plan.md
 task.md
 walkthrough.md

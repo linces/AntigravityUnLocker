@@ -79,7 +79,7 @@ describe('Bloco 4 — Roteamento por Custo, Medidor de Retrabalho e Modo Fila', 
     assert.ok(weekly.markdownSummary.includes('Weekly Cost & Rework Telemetry'));
   });
 
-  it('Modo fila consome tarefa no formato Capivara/MC e devolve resultado verificavel', async () => {
+  it('Modo fila consome tarefa no formato Control Plane e devolve resultado verificavel', async () => {
     const router = new CostRouter();
     const registry = new ToolRegistry(outputChannel);
     const harness = new RuleHarness();
@@ -99,7 +99,7 @@ describe('Bloco 4 — Roteamento por Custo, Medidor de Retrabalho e Modo Fila', 
             finish_reason: 'stop',
             message: {
               role: 'assistant',
-              content: 'Critérios verificados com sucesso em https://mc.zaptvupt.com.br/api/v1/capabilities.',
+              content: 'Criterios verificados com sucesso em https://bus.example.com/api/v1/capabilities.',
             },
           },
         ],
@@ -129,7 +129,7 @@ describe('Bloco 4 — Roteamento por Custo, Medidor de Retrabalho e Modo Fila', 
     assert.strictEqual(out.task_id, 'tsk_queue_demo');
     assert.strictEqual(out.status, 'done');
     assert.strictEqual(out.evidence.tierUsed, 'free-strong');
-    assert.ok(out.links.includes('https://mc.zaptvupt.com.br/api/v1/capabilities'));
+    assert.ok(out.links.includes('https://bus.example.com/api/v1/capabilities'));
     assert.ok(router.getPresetStats('nvidia-strong')[0].totalRuns === 1);
   });
 });

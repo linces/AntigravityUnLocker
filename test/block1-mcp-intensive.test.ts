@@ -93,7 +93,7 @@ describe('Bloco 1 — MCP Intensivo e Automatico 100%', () => {
     assert.ok(catalog.includes('`mcp_ecosys_mc_activity_mirror` (risk=write)'));
 
     const intents = [
-      'Consulte os ultimos commits do repositorio do ZaptVupt',
+      'Consulte os ultimos commits do repositorio do acme-store',
       'Leia a issue #42 aberta sobre o checkout',
       'Busque na web a documentacao oficial do Schema.org',
       'Veja no Mission Control quais metricas e tarefas estao abertas hoje',
@@ -126,7 +126,7 @@ describe('Bloco 1 — MCP Intensivo e Automatico 100%', () => {
                   role: 'assistant',
                   content: '',
                   tool_calls: [
-                    { id: 't1', type: 'function', function: { name: 'mcp_ecosys_github_repo_query', arguments: '{"repo":"zaptvupt"}' } },
+                    { id: 't1', type: 'function', function: { name: 'mcp_ecosys_github_repo_query', arguments: '{"repo":"acme-store"}' } },
                     { id: 't2', type: 'function', function: { name: 'mcp_ecosys_github_issue_read', arguments: '{"issue":42}' } },
                     { id: 't3', type: 'function', function: { name: 'mcp_ecosys_web_search', arguments: '{"q":"schema.org product"}' } },
                     { id: 't4', type: 'function', function: { name: 'mcp_ecosys_mc_tasks_list', arguments: '{}' } },

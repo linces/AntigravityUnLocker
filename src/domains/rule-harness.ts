@@ -6,6 +6,7 @@
  */
 
 import type { ToolRiskLevel } from '../agent/approval';
+import { loadPrivateProfile } from '../core/private-extensions';
 
 export interface RuleViolation {
   ruleId: string;
@@ -45,7 +46,7 @@ export interface RuleAuditReport {
 const UNICODE_EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 const SECRET_LEAK_RE =
   /(?:\bsk-[a-zA-Z0-9_-]{16,}\b|\bghp_[a-zA-Z0-9]{20,}\b|\bAIza[0-9A-Za-z_-]{20,}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/;
-const BARE_ROOT_URL_RE = /https?:\/\/zaptvupt\.com\.br\/?(?=["'\s)\],]|$)/i;
+const GENERIC_BARE_ROOT_URL_RE = /https?:\/\/[a-z0-9.-]+\.[a-z]{2,}\/?(?=["'\s)\],]|$)/i;
 const VITALICIO_RE = /\b(?:licenca|licen[cç]a)\s+vital[ií]ci[ao]\b|\bvital[ií]ci[ao]\b/i;
 const LAW49_PLUMBING_RE = /\b(?:SQLite|ECDSA|HWID|PKCS#7|crypt32|\.zvbackup)\b/i;
 const SENSITIVE_COMMAND_RE =
@@ -93,6 +94,13 @@ function findSnippet(text: string, regex: RegExp): string {
   return text.slice(start, end).replace(/\s+/g, ' ').trim();
 }
 
+export interface RuleHarnessOptions {
+  brandDomains?: string[];
+  brandKeywords?: string[];
+  protectedRootUrls?: string[];
+  workspaceRoot?: string;
+}
+
 export class RuleHarness {
   private exceptions = new Map<string, RuleExceptionRecord>();
   private totalChecks = 0;
@@ -100,6 +108,42 @@ export class RuleHarness {
   private blockedChecks = 0;
   private pendingApprovals = 0;
   private blockedRuleIds = new Set<string>();
+  private brandDomains: Set<string>;
+  private brandKeywordRe: RegExp | null;
+  private bareRootUrlRe: RegExp;
+
+  constructor(options: RuleHarnessOptions = {}) {
+    const profile = loadPrivateProfile(options.workspaceRoot);
+    const domains = [
+      'commercial',
+      'websites',
+      'marketing',
+      'concursos',
+      ...(profile.brandDomains || []),
+      ...(options.brandDomains || []),
+    ].map((d) => d.trim().toLowerCase()).filter(Boolean);
+    this.brandDomains = new Set(domains);
+
+    const keywords = [
+      'checkout',
+      'oferta',
+      'landing page',
+      ...(profile.brandKeywords || []),
+      ...(options.brandKeywords || []),
+    ].map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean);
+    this.brandKeywordRe = keywords.length > 0 ? new RegExp(keywords.join('|'), 'i') : null;
+
+    const customRoots = [
+      ...(profile.protectedRootUrls || []),
+      ...(options.protectedRootUrls || []),
+    ]
+      .map((u) => u.replace(/\/+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .filter(Boolean);
+    this.bareRootUrlRe =
+      customRoots.length > 0
+        ? new RegExp(`(?:${customRoots.join('|')})\\/?(?=["'\\s)\\],]|$)`, 'i')
+        : GENERIC_BARE_ROOT_URL_RE;
+  }
 
   public approveException(
     ruleId: string,
@@ -148,9 +192,9 @@ export class RuleHarness {
     const candidateText = extractCandidateText(input.args);
     const scopeKey = rawPath || input.toolName;
     const isEcosystemCopyOrUi =
-      Boolean(input.detectedDomains?.some((d) => d === 'zaptvupt' || d === 'websites' || d === 'concursos')) ||
+      Boolean(input.detectedDomains?.some((d) => this.brandDomains.has(d.toLowerCase()))) ||
       UI_OR_COPY_PATH_RE.test(scopeKey) ||
-      /zaptvupt|etiquetas\s+pro|reforma/i.test(candidateText);
+      Boolean(this.brandKeywordRe && this.brandKeywordRe.test(candidateText));
 
     const rawViolations: RuleViolation[] = [];
 
@@ -209,13 +253,13 @@ export class RuleHarness {
           suggestedFix: 'Explicitar Licenca Anual (12 meses) + 7 dias de teste gratuito ou LP oficial.',
         });
       }
-      if (BARE_ROOT_URL_RE.test(candidateText)) {
+      if (this.bareRootUrlRe.test(candidateText)) {
         rawViolations.push({
           ruleId: 'COMMERCIAL_BARE_HOME_FORBIDDEN',
           severity: 'block',
           message: 'Copy comercial usa home raiz nua em vez de Landing Page especifica + UTM.',
-          snippet: findSnippet(candidateText, BARE_ROOT_URL_RE),
-          suggestedFix: 'Usar https://zaptvupt.com.br/lp/<produto>/?utm_source=... com campanha verificada.',
+          snippet: findSnippet(candidateText, this.bareRootUrlRe),
+          suggestedFix: 'Usar URL especifica de Landing Page (/lp/<produto>/?utm_source=...) com campanha verificada.',
         });
       }
       if (/garantia de aprova[cç][aã]o|100% garantido sem fonte|promessa sem fonte/i.test(candidateText)) {

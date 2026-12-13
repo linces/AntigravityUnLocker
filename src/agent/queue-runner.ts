@@ -49,6 +49,8 @@ export class QueueTaskRunner {
 
   public buildPrompt(task: QueueTaskEnvelope): string {
     const sections: string[] = [
+      '[ISOLATED QUEUE CONTEXT] Execute ONLY the task below. Ignore any unrelated open editor tabs, local notes, or prior chat sessions.',
+      '',
       `## Queue Task ${task.id}: ${task.title}`,
       '',
       '### Description',
